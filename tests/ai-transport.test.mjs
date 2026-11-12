@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {once} from 'node:events';
+import {validateEndpoint} from '../server/ai-endpoint.mjs';
+import {postAIJson} from '../server/ai-transport.mjs';
+
+test('本地 HTTP 模型支持自定义端口、无密钥和可选 Bearer 鉴权',async()=>{
+ const requests=[];
+ const server=http.createServer(async(req,res)=>{
+  let body='';for await(const chunk of req)body+=chunk;
+  requests.push({url:req.url,host:req.headers.host,authorization:req.headers.authorization,body:JSON.parse(body)});
+  res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'连接成功'}}]}));
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const port=server.address().port;
+  const {url,address}=await validateEndpoint(`http://local-model.test:${port}/v1`,async()=>[{address:'127.0.0.1',family:4}]);
+  url.pathname+='/chat/completions';
+  for(const apiKey of [undefined,'local-test-key']){
+   const result=await postAIJson(url,address,JSON.stringify({model:'local-model',messages:[{role:'user',content:'test'}]}),{apiKey});
+   assert.equal(result.choices[0].message.content,'连接成功');
+  }
+  assert.equal(requests[0].authorization,undefined);assert.equal(requests[1].authorization,'Bearer local-test-key');
+  assert.equal(requests[0].url,'/v1/chat/completions');assert.equal(requests[0].host,`local-model.test:${port}`);assert.equal(requests[0].body.model,'local-model');
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+test('拒绝重定向、无效 JSON，并保留超时控制',async()=>{
+ let requests=0;
+ const server=http.createServer((req,res)=>{
+  requests++;
+  if(req.url==='/redirect'){res.writeHead(302,{Location:'/target'});res.end();}
+  else if(req.url==='/invalid')res.end('not json');
+  else if(req.url==='/slow')return;
+  else res.end('{}');
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const port=server.address().port,address={address:'127.0.0.1',family:4};
+  await assert.rejects(postAIJson(new URL(`http://127.0.0.1:${port}/redirect`),address,'{}',{apiKey:'never-redirect'}),{status:502});assert.equal(requests,1);
+  await assert.rejects(postAIJson(new URL(`http://127.0.0.1:${port}/invalid`),address,'{}'),{status:502});
+  await assert.rejects(postAIJson(new URL(`http://127.0.0.1:${port}/slow`),address,'{}',{timeoutMs:30}),{status:504});
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

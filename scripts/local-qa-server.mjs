@@ -1,0 +1,10 @@
+import EmbeddedPostgres from '/Users/matts/Documents/刷题/QuizKit/node_modules/embedded-postgres/dist/index.js';
+import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
+const root='/Users/matts/Documents/刷题/QuizKit/.qa-data';
+const pg=new EmbeddedPostgres({databaseDir:root+'/postgres',user:'quiztest',password:'quiztest-local',port:55439,persistent:true,authMethod:'scram-sha-256',postgresFlags:['-h','127.0.0.1'],onLog:()=>{},onError:message=>console.error(message)});
+if(!existsSync(root+'/postgres/PG_VERSION'))await pg.initialise();
+await pg.start();
+const client=pg.getPgClient();await client.connect();const {rowCount}=await client.query("SELECT 1 FROM pg_database WHERE datname='quiztest'");await client.end();if(!rowCount)await pg.createDatabase('quiztest');
+const api=spawn(process.execPath,['server/index.mjs'],{cwd:'/Users/matts/Documents/刷题/QuizKit',stdio:'inherit',env:{...process.env,PORT:'3099',HOST:'127.0.0.1',DATA_DIR:root+'/app',DATABASE_URL:'postgresql://quiztest:quiztest-local@127.0.0.1:55439/quiztest'}});
+let stopping=false;async function stop(){if(stopping)return;stopping=true;api.kill('SIGTERM');await pg.stop();process.exit(0);}for(const sig of ['SIGINT','SIGTERM'])process.on(sig,stop);api.on('exit',()=>{if(!stopping)stop();});

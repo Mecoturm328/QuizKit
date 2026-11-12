@@ -1,0 +1,52 @@
+/* Only practice owns the viewport. Other pages retain normal document scrolling.
+   A CSS lock also stays independent of the dialogs' temporary inline scroll lock. */
+html:has(.is-practicing),
+body:has(.is-practicing){
+ height:100%;
+ overflow:hidden;
+ overscroll-behavior:none;
+}
+.app-shell:has(.is-practicing){
+ height:100dvh;
+ min-height:0;
+ overflow:hidden;
+}
+.is-practicing{
+ height:100%;
+ min-height:0;
+ overflow:hidden;
+}
+.is-practicing .practice-content{
+ height:100%;
+ min-height:0;
+ display:flex;
+ flex-direction:column;
+ padding-bottom:20px;
+ overflow:auto;
+ overscroll-behavior:none;
+}
+.is-practicing .practice-content:has(>.practice-layout){overflow:hidden}
+.is-practicing .practice-top,
+.is-practicing .session-progress{flex-shrink:0}
+.is-practicing .practice-layout{
+ flex:1 1 0;
+ min-height:0;
+ grid-template-rows:minmax(0,1fr);
+ align-items:stretch;
+ overflow:hidden;
+}
+.is-practicing .practice-main{
+ height:100%;
+ min-height:0;
+ overflow-x:hidden;
+ overflow-y:auto;
+ overscroll-behavior:none;
+ scrollbar-gutter:auto;
+}
+.practice-sheet .question-type-groups{overscroll-behavior:none}
+@media(max-width:760px){
+ .is-practicing .practice-content{
+  padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));
+ }
+ .is-practicing .practice-main{scrollbar-gutter:auto}
+}

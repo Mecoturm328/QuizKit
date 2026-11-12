@@ -1,0 +1,51 @@
+"""Build a migration toolkit, never a backup of the developer's local data."""
+from pathlib import Path, PurePosixPath
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from hashlib import sha256
+import json
+
+root = Path(__file__).resolve().parents[1]
+out = root / '迁移到AWS'
+out.mkdir(exist_ok=True)
+entries = {}
+
+def add(source, target):
+    assert source.is_file() and not source.is_symlink(), source
+    parts = PurePosixPath(target).parts
+    assert not set(parts).intersection({'.env', '.data', '.qa-data', 'node_modules', 'backups', '更新包', '迁移到AWS'}), target
+    assert source.suffix not in {'.dump', '.key', '.zip'} and source.name != '.DS_Store', source
+    entries[target] = source.read_bytes()
+
+top = ['Dockerfile', '.dockerignore', '.gitignore', '.env.example', 'compose.yaml',
+       'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
+       'vite.config.js', 'README.md', 'start.sh', 'start.ps1', 'update.sh', 'update.ps1', '更新说明.txt']
+for name in top:
+    add(root / name, 'aws/QuizKit/' + name)
+for folder in ['src', 'server', 'public', 'dist', 'tests', 'migration']:
+    for p in sorted((root / folder).rglob('*')):
+        if p.is_file():
+            add(p, 'aws/QuizKit/' + p.relative_to(root).as_posix())
+add(root / 'scripts/dev.mjs', 'aws/QuizKit/scripts/dev.mjs')
+for name in ['Export-QuizKitMigration.ps1', 'counts.sql']:
+    add(root / 'migration' / name, 'windows/' + name)
+add(root / 'migration/AWS迁移指南.md', 'AWS迁移指南.md')
+manifest = {'version': '2026-11-08-aws-migration-word-images', 'containsUserData': False,
+            'files': [{'path': name, 'bytes': len(data), 'sha256': sha256(data).hexdigest()}
+                      for name, data in sorted(entries.items())]}
+entries['迁移工具清单.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode()
+archive = out / 'QuizKit_AWS迁移工具包.zip'
+with ZipFile(archive, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
+    for name, data in sorted(entries.items()):
+        info = ZipInfo(name, date_time=(2026, 11, 8, 0, 0, 0))
+        info.create_system = 3
+        info.external_attr = (0o100755 if name.endswith('.sh') else 0o100644) << 16
+        info.compress_type = ZIP_DEFLATED
+        z.writestr(info, data)
+with ZipFile(archive) as z:
+    assert z.testzip() is None
+    assert z.read('windows/Export-QuizKitMigration.ps1').startswith(b'\xef\xbb\xbf')
+    assert all(z.read(name) == data for name, data in entries.items())
+archive.with_suffix('.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
+(out / 'AWS迁移指南.md').write_bytes(entries['AWS迁移指南.md'])
+print(json.dumps({'archive': str(archive), 'files': len(entries), 'bytes': archive.stat().st_size,
+                  'contains_user_data': False, 'verified': True}, ensure_ascii=False))

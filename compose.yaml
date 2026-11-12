@@ -1,0 +1,35 @@
+services:
+  web:
+    build: .
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-8088}:3001"
+    environment:
+      DATABASE_URL: postgresql://clarity:${POSTGRES_PASSWORD:?请先运行 start.ps1（Windows）或 start.sh（Linux/macOS），或配置 .env 中的数据库密码}@db:5432/clarity
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: clarity
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请先运行 start.ps1（Windows）或 start.sh（Linux/macOS），或配置 .env 中的数据库密码}
+      POSTGRES_DB: clarity
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clarity -d clarity"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  app_data:

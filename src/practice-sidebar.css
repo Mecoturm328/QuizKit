@@ -1,0 +1,30 @@
+.practice-side.practice-viewport-sidebar{
+ align-self:stretch;
+ display:block;
+ min-width:0;
+ min-height:0;
+ height:100%;
+ overflow:hidden;
+ overscroll-behavior:none;
+}
+.practice-viewport-sidebar>.practice-navigation{
+ display:flex;
+ flex-direction:column;
+ height:100%;
+ min-height:0;
+ overflow:hidden;
+}
+.practice-viewport-sidebar>.practice-navigation>:not(.question-type-groups){
+ flex-shrink:0;
+}
+.practice-viewport-sidebar .question-type-groups{
+ flex:1 1 auto;
+ min-height:0;
+ max-height:none;
+ overflow:auto;
+ overscroll-behavior:none;
+}
+.practice-viewport-sidebar .dot-legend{
+ margin-top:12px;
+ padding-top:12px;
+}

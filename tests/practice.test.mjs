@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {shuffled,prepareQuestion,initialAnswer,shouldSubmitOnSelect,practiceSummary} from '../src/practice-utils.mjs';
+import {grade} from '../server/questions.mjs';
+import {seedBanks} from '../server/seed.mjs';
+test('随机排列不修改原数据，不丢失或重复项目',()=>{const source=['A','B','C','D'];const result=shuffled(source,()=>0);assert.deepEqual(source,['A','B','C','D']);assert.deepEqual(result,['B','C','D','A']);assert.deepEqual([...result].sort(),source);});
+test('选项重新标注后仍用稳定 ID 判分',()=>{const original={...seedBanks[0].questions[0],right:[]};const q=prepareQuestion(original,true,()=>0);assert.equal(q.optionLabels.A,'D');assert.equal(q.options[3].text,'DISTINCT');assert.equal(grade(original,q.options[3].id),true);assert.equal(original.options[0].id,'A');});
+test('关闭乱序保留原顺序；各题型初始答案互不共享',()=>{const source={...seedBanks[0].questions[1],right:[]};const q=prepareQuestion(source,false);assert.deepEqual(q.options,source.options);const a=initialAnswer(q);a.push('A');assert.deepEqual(initialAnswer(q),[]);assert.deepEqual(initialAnswer({type:'blank',blankCount:2}),['','']);});
+test('连线右侧与排序初始顺序按配置打乱，正确映射不变',()=>{const match=seedBanks[0].questions[5];const prepared=prepareQuestion(match,true,()=>0);assert.notDeepEqual(prepared.right,match.right);assert.equal(grade(match,match.answer),true);const order={...seedBanks[0].questions[4],right:[]};const shuffledOrder=prepareQuestion(order,true,()=>0);assert.deepEqual(initialAnswer(shuffledOrder),shuffledOrder.options.map(o=>o.id));assert.equal(grade(order,order.answer),true);});
+
+test('关闭确认只让单选和是非题直接提交，旧设置保留手动确认',()=>{
+ for(const type of ['single','boolean','multiple','blank','order','match']){
+  assert.equal(shouldSubmitOnSelect(type),false);
+  assert.equal(shouldSubmitOnSelect(type,true),false);
+  assert.equal(shouldSubmitOnSelect(type,false),['single','boolean'].includes(type));
+ }
+});
+
+test('练习统计按题目最近结果计数，未作答不计入正确率与错误率',()=>{
+ const questions=[{id:'a'},{id:'b'},{id:'c'},{id:'d'}];
+ assert.deepEqual(practiceSummary(questions,{}),{total:4,answered:0,correct:0,wrong:0,unanswered:4,correctRate:null,wrongRate:null});
+ const records={a:{result:{correct:true}},b:{result:{correct:false}},c:{result:{correct:true}},deleted:{result:{correct:true}}};
+ assert.deepEqual(practiceSummary(questions,records),{total:4,answered:3,correct:2,wrong:1,unanswered:1,correctRate:66.7,wrongRate:33.3});
+ records.b.result.correct=true;assert.equal(practiceSummary(questions,records).correct,3);assert.equal(practiceSummary(questions,records).wrongRate,0);
+ assert.equal(practiceSummary([],records).correctRate,null);
+});
