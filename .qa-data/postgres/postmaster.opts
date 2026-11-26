@@ -1,1 +1,0 @@
-/Users/matts/Documents/刷题/QuizKit/node_modules/.pnpm/@embedded-postgres+darwin-arm64@18.4.0-beta.17/node_modules/@embedded-postgres/darwin-arm64/native/bin/postgres "-D" "/Users/matts/Documents/刷题/QuizKit/.qa-data/postgres" "-p" "55439" "-h" "127.0.0.1"

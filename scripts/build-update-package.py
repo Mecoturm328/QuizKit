@@ -6,12 +6,14 @@ import json
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
 OUT = ROOT / '更新包'
 ARCHIVE = OUT / 'QuizKit_覆盖更新包.zip'
 TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
     'update.sh', 'update.ps1', '更新说明.txt', 'scripts/dev.mjs',
+    'scripts/format.mjs', 'CLAUDE.md',
 ]
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
 PROTECTED = {'.env', '.data', '.qa-data', 'data', 'backups', 'node_modules',
@@ -36,7 +38,7 @@ assert 'dist/index.html' in entries and 'src/PracticeSidebar.jsx' in entries
 assert 'src/PracticeAccuracy.jsx' in entries and 'server/practice.mjs' in entries
 
 manifest = {
-    'version': '2026-11-08-http-word-images',
+    'version': VERSION,
     'kind': 'application-only-overlay',
     'instructions': '合并覆盖到原项目目录，保留原 .env、Compose 配置、数据库和持久卷。',
     'files': [{'path': name, 'bytes': len(data), 'sha256': digest(data)}

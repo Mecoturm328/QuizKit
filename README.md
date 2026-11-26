@@ -10,6 +10,18 @@
 
 若迁移已经部署的 Docker 项目目录，请沿用原 Compose 项目名（通过 `COMPOSE_PROJECT_NAME` 或 `docker compose -p 原项目名`），以继续使用原有持久卷。
 
+## 三种分发包
+
+都由 `scripts/` 下的 Python 脚本生成，内容只来自仓库，都不含 `.env`、`.data/`、密钥和 `node_modules/`。生成前先 `pnpm build`，否则 `dist/` 是旧的。
+
+| 包 | 生成命令 | 用途 |
+|---|---|---|
+| `发布包/QuizKit_发布包.zip` | `python3 scripts/build-release-package.py` | 全新部署。含初始化部署脚本（`start.sh`、`start.ps1`、`compose.yaml`、`.env.example`、`Dockerfile`）和数据迁移脚本（`migration/`）。解压后 `cd QuizKit && ./start.sh` 即可 |
+| `更新包/QuizKit_覆盖更新包.zip` | `python3 scripts/build-update-package.py` | 更新已有部署。**不含** `compose.yaml` 和 `.env`，覆盖时不会动原有部署配置和持久卷 |
+| `迁移到AWS/QuizKit_AWS迁移工具包.zip` | `python3 scripts/build-migration-package.py` | 迁移到 AWS。按 `aws/` 和 `windows/` 分目录，配合 `migration/AWS迁移指南.md` |
+
+每个包都会生成同名 `.sha256`，内部还带一份列出每个文件 sha256 的清单。脚本会解压回查校验，发现内容不符会直接失败。
+
 ## Docker 部署
 
 数据库使用 PostgreSQL 18（`postgres:18-alpine`）。需要 Docker Engine / Docker Desktop 和 Docker Compose v2。
@@ -197,11 +209,18 @@ pnpm build               # 前端生产构建
 ## 项目结构
 
 ```text
-src/                 前端页面、交互和样式
-server/app.mjs       API、鉴权和事务逻辑
-server/schema.sql    PostgreSQL 数据表和索引
-server/questions.mjs 题库结构验证和判分
+src/main.jsx         App 外壳：页面切换、全局状态、通知
+src/ui.jsx           共用组件：Logo、Spinner、Empty、Toggle、Modal
+src/Practice.jsx     练习页（配合 usePracticeNavigation、practice-*.mjs）
+src/HomeDashboard.jsx、Auth、Collection、QuizSetup、ImportPage、SettingsPage、QuestionManager
+src/api.js           统一请求封装（带 CSRF 头）
+src/*.css            样式
+server/app.mjs       中间件链、鉴权、题库与作答接口
+server/practice.mjs、question-management.mjs、ai-grading.mjs  按领域拆分的路由
+server/schema.sql    PostgreSQL 数据表和索引（每次启动幂等重跑）
+server/questions.mjs 题库结构验证和判分（前后端共用）
 server/import.mjs    文档提取
+server/text-import.mjs 固定格式解析，不调用 AI
 server/ai.mjs        AI 调用与提示词
 server/ai-endpoint.mjs AI 服务地址与 DNS 校验
 server/ai-transport.mjs HTTP/HTTPS 请求与超时处理
@@ -209,9 +228,15 @@ server/security.mjs 密码哈希、密钥加密
 server/seed.mjs      六题型示例题库
 public/examples/    可直接导入的模板
 scripts/dev.mjs     开发环境与本地 PostgreSQL
+scripts/format.mjs  源码格式化（pnpm format）
+scripts/build-release-package.py    发布包（全新部署）
+scripts/build-update-package.py     覆盖更新包（已有部署）
+scripts/build-migration-package.py  AWS 迁移工具包
 Dockerfile          多阶段容器构建
 compose.yaml        网站 + PostgreSQL 编排
 ```
+
+改代码前请先看 [CLAUDE.md](CLAUDE.md)：那里写了中间件顺序、前后端共用模块、迁移方式和依赖约束等容易踩的点。提交前执行 `pnpm format`。
 
 本版本面向独立用户与自托管学习空间；不包含组织管理、管理员重置密码、邮件找回、多人共享题库、内置 OCR 或离线 AI。
 

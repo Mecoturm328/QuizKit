@@ -1,0 +1,153 @@
+import { Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Target } from 'lucide-react';
+import { Modal, Spinner, Toggle } from './ui';
+import { api } from './api';
+import { useEffect, useState } from 'react';
+export default function SettingsPage({
+  user,
+  saveSettings,
+  notify
+}) {
+  const [config, setConfig] = useState(null),
+    [key, setKey] = useState(''),
+    [showKey, setShowKey] = useState(false),
+    [busy, setBusy] = useState(false),
+    [testing, setTesting] = useState(false),
+    [prefs, setPrefs] = useState(user.settings),
+    [savingPrefs, setSavingPrefs] = useState(false),
+    [confirmDelete, setConfirmDelete] = useState(false);
+  const load = () => api('/ai/config').then(setConfig).catch(e => notify(e.message, 'error'));
+  useEffect(() => {
+    load();
+  }, []);
+  useEffect(() => setPrefs(user.settings), [user.settings]);
+  async function saveAI(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api('/ai/config', {
+        method: 'PUT',
+        body: {
+          baseUrl: config.base_url,
+          model: config.model,
+          apiKey: key || undefined,
+          maxTokens: Number(config.max_tokens),
+          temperature: Number(config.temperature)
+        }
+      });
+      setKey('');
+      await load();
+      notify('AI 配置已加密保存');
+    } catch (e) {
+      notify(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <><div className="page-heading">
+    <div><h1>偏好设置</h1></div>
+  </div><div className="settings-layout"><div><section className="settings-card glass"><div className="section-heading">
+    <h2><Sun size={20} />外观</h2>
+  </div><p>设置网站显示主题。</p><div className="theme-choices">{[['light', '亮色', Sun], ['dark', '暗色', Moon], ['system', '跟随系统', Laptop]].map(([key, label, Icon]) => <button className={user.settings.theme === key ? 'selected' : ''} key={key} onClick={() => saveSettings({
+              ...user.settings,
+              theme: key
+            }).catch(e => notify(e.message, 'error'))}>
+    <div className={'theme-preview ' + key}><div /><span /><i /></div>
+    <span>
+      <Icon size={16} />
+      {label}
+      {user.settings.theme === key && <CheckCircle2 size={16} />}
+    </span>
+  </button>)}</div></section><form className="settings-card glass" onSubmit={async e => {
+          e.preventDefault();
+          setSavingPrefs(true);
+          try {
+            await saveSettings(prefs);
+            notify('学习偏好已保存');
+          } catch (err) {
+            notify(err.message, 'error');
+          } finally {
+            setSavingPrefs(false);
+          }
+        }}><h2><Target size={20} />学习与错题</h2><div className="setting-row"><div>
+          <strong>错题自动移出</strong>
+          <p>连续答对达到次数后移出；再次答错会重新计数。</p>
+        </div><select aria-label="错题移出次数" value={prefs.removeAfter} onChange={e => setPrefs({
+              ...prefs,
+              removeAfter: Number(e.target.value)
+            })}>
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map(n => <option key={n} value={n}>{n ? `连续答对 ${n} 次` : '不自动移出'}</option>)}
+        </select></div><div className="setting-row"><div>
+              <strong>每日练习目标</strong>
+              <p>设置每日目标题量。</p>
+            </div><div className="input-unit"><input aria-label="每日练习目标" type="number" min="1" max="500" value={prefs.dailyGoal} onChange={e => setPrefs({
+                ...prefs,
+                dailyGoal: Number(e.target.value)
+              })} /><span>题</span></div></div><div className="setting-row"><div>
+                <strong>提交答案前确认</strong>
+                <p>关闭后，单选题和是非题点击选项即提交并显示答案；其他题型仍需手动提交。</p>
+              </div><Toggle label="提交答案前确认" value={prefs.confirmBeforeSubmit !== false} onChange={v => setPrefs({
+              ...prefs,
+              confirmBeforeSubmit: v
+            })} /></div><div className="setting-row"><div>
+              <strong>选项顺序打乱</strong>
+              <p>新一轮练习生效；上一题 / 下一题会保留本轮顺序。</p>
+            </div><Toggle label="选项顺序打乱" value={Boolean(prefs.shuffleOptions)} onChange={v => setPrefs({
+              ...prefs,
+              shuffleOptions: v
+            })} /></div><div className="setting-row"><div>
+              <strong>随机测验默认题量</strong>
+              <p>每次开始前也可以单独调整。</p>
+            </div><div className="input-unit"><input aria-label="随机测验默认题量" type="number" min="1" max="500" required value={prefs.quizCount ?? 20} onChange={e => setPrefs({
+                ...prefs,
+                quizCount: Number(e.target.value)
+              })} /><span>题</span></div></div><div className="setting-note"><SlidersHorizontal size={16} />答对自动下一题可在各题库的「···」菜单中单独设置。</div><button className="secondary" disabled={savingPrefs}>{savingPrefs ? <Loader2 size={16} className="spin" /> : <Check size={16} />}保存学习偏好</button></form></div><form className="settings-card glass ai-settings" onSubmit={saveAI}><div className="section-heading">
+                <h2><Sparkles size={20} />AI 服务</h2>
+                <span className={'tag ' + (config?.configured ? '' : 'neutral')}>
+                  {config?.configured ? '已配置' : '待配置'}
+                </span>
+              </div><p>连接支持 OpenAI 兼容接口的模型服务，用于生成解析和主观题评分。画图评分需选择支持图片输入的模型。</p>{!config ? <Spinner /> : <><label>API 地址<input type="url" required value={config.base_url} onChange={e => setConfig({
+              ...config,
+              base_url: e.target.value
+            })} placeholder="https://api.example.com/v1" /><small>支持 HTTP / HTTPS、内网地址及自定义端口，按服务要求包含 /v1。Docker 访问宿主机可用 host.docker.internal。</small></label><label>模型名称<input required value={config.model} onChange={e => setConfig({
+              ...config,
+              model: e.target.value
+            })} placeholder="填写服务商提供的模型 ID" /></label><label>API 密钥（可选）<div className="password-input">
+              <input type={showKey ? 'text' : 'password'} value={key} onChange={e => setKey(e.target.value)} placeholder={config.has_key ? '已保存 · 留空保留现有密钥' : '无鉴权的本地服务可留空'} autoComplete="off" />
+              <button type="button" aria-label={showKey ? '隐藏密钥' : '显示密钥'} onClick={() => setShowKey(!showKey)}>
+                {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div><small>密钥加密保存在数据库，不会返回到浏览器。</small></label><div className="form-grid"><label>最大输出 tokens<input type="number" min="128" max="32768" required value={config.max_tokens} onChange={e => setConfig({
+                ...config,
+                max_tokens: e.target.value
+              })} /></label><label>Temperature<input type="number" min="0" max="2" step="0.1" required value={config.temperature} onChange={e => setConfig({
+                ...config,
+                temperature: e.target.value
+              })} /></label></div><div className="setting-note">
+                <ShieldCheck size={17} />
+                <span>建议整理长文档时提高 token 上限。调用费用由你配置的模型服务商收取。</span>
+              </div><div className="ai-actions"><button className="primary" disabled={busy}>{busy ? <Loader2 className="spin" size={16} /> : <Check size={16} />}保存配置</button><button type="button" className="secondary" disabled={testing || !config.configured || busy} onClick={async () => {
+              setTesting(true);
+              try {
+                await api('/ai/test', {
+                  method: 'POST'
+                });
+                notify('已保存的 AI 配置连接成功');
+              } catch (e) {
+                notify(e.message, 'error');
+              } finally {
+                setTesting(false);
+              }
+            }}>{testing ? <Loader2 className="spin" size={16} /> : <Link2 size={16} />}测试已保存配置</button></div>{config.configured && <button type="button" className="text-button red-text" onClick={() => setConfirmDelete(true)}>清除 AI 配置与密钥</button>}</>}</form></div>{confirmDelete && <Modal title="清除 AI 配置？" onClose={() => setConfirmDelete(false)}><p>密钥、模型和参数将从数据库中删除。已有题库和学习记录会保留。</p><div className="modal-actions"><button className="secondary" onClick={() => setConfirmDelete(false)}>取消</button><button className="danger" onClick={async () => {
+          try {
+            await api('/ai/config', {
+              method: 'DELETE'
+            });
+            setKey('');
+            await load();
+            setConfirmDelete(false);
+            notify('AI 配置已清除');
+          } catch (e) {
+            notify(e.message, 'error');
+          }
+        }}>清除配置</button></div></Modal>}</>;
+}

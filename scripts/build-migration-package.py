@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 
 root = Path(__file__).resolve().parents[1]
+VERSION = json.loads((root / 'package.json').read_text(encoding='utf-8'))['version']
 out = root / '迁移到AWS'
 out.mkdir(exist_ok=True)
 entries = {}
@@ -18,18 +19,20 @@ def add(source, target):
 
 top = ['Dockerfile', '.dockerignore', '.gitignore', '.env.example', 'compose.yaml',
        'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
-       'vite.config.js', 'README.md', 'start.sh', 'start.ps1', 'update.sh', 'update.ps1', '更新说明.txt']
+       'vite.config.js', 'README.md', 'CLAUDE.md', 'start.sh', 'start.ps1', 'update.sh', 'update.ps1', '更新说明.txt']
 for name in top:
     add(root / name, 'aws/QuizKit/' + name)
 for folder in ['src', 'server', 'public', 'dist', 'tests', 'migration']:
     for p in sorted((root / folder).rglob('*')):
         if p.is_file():
             add(p, 'aws/QuizKit/' + p.relative_to(root).as_posix())
-add(root / 'scripts/dev.mjs', 'aws/QuizKit/scripts/dev.mjs')
+# package.json is shipped and declares both scripts, so both files must come too.
+for name in ['dev.mjs', 'format.mjs']:
+    add(root / 'scripts' / name, 'aws/QuizKit/scripts/' + name)
 for name in ['Export-QuizKitMigration.ps1', 'counts.sql']:
     add(root / 'migration' / name, 'windows/' + name)
 add(root / 'migration/AWS迁移指南.md', 'AWS迁移指南.md')
-manifest = {'version': '2026-11-08-aws-migration-word-images', 'containsUserData': False,
+manifest = {'version': VERSION, 'containsUserData': False,
             'files': [{'path': name, 'bytes': len(data), 'sha256': sha256(data).hexdigest()}
                       for name, data in sorted(entries.items())]}
 entries['迁移工具清单.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode()
@@ -46,6 +49,5 @@ with ZipFile(archive) as z:
     assert z.read('windows/Export-QuizKitMigration.ps1').startswith(b'\xef\xbb\xbf')
     assert all(z.read(name) == data for name, data in entries.items())
 archive.with_suffix('.sha256').write_text(sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
-(out / 'AWS迁移指南.md').write_bytes(entries['AWS迁移指南.md'])
 print(json.dumps({'archive': str(archive), 'files': len(entries), 'bytes': archive.stat().st_size,
                   'contains_user_data': False, 'verified': True}, ensure_ascii=False))

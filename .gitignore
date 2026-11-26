@@ -1,7 +1,12 @@
 node_modules/
 dist/
-.data/
 .env
 *.log
 .DS_Store
 coverage/
+
+# Local databases and the AI key-encryption master key. Never commit these:
+# master.key decrypts every stored AI API key for that instance.
+.data/
+.qa-data/
+master.key

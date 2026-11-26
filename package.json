@@ -1,11 +1,13 @@
 {
   "name": "clarity-study",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check",
     "start": "node server/index.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:integration": "node --test tests/integration.mjs tests/management.integration.mjs tests/practice.integration.mjs tests/subjective.integration.mjs tests/study.integration.mjs tests/grading.integration.mjs tests/prompt-images.integration.mjs",
