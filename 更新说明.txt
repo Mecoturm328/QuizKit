@@ -13,10 +13,10 @@ QuizKit 覆盖更新包
    更新包不包含这些文件，因此正常的“合并并覆盖同名文件”不会替换它们。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit_覆盖更新包.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-3.1.0-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit_覆盖更新包.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-3.1.0-update.zip" -d .
 
 二、Docker 部署：覆盖后更新
 

@@ -16,9 +16,11 @@
 
 | 包 | 生成命令 | 用途 |
 |---|---|---|
-| `发布包/QuizKit_发布包.zip` | `python3 scripts/build-release-package.py` | 全新部署。含初始化部署脚本（`start.sh`、`start.ps1`、`compose.yaml`、`.env.example`、`Dockerfile`）和数据迁移脚本（`migration/`）。解压后 `cd QuizKit && ./start.sh` 即可 |
-| `更新包/QuizKit_覆盖更新包.zip` | `python3 scripts/build-update-package.py` | 更新已有部署。**不含** `compose.yaml` 和 `.env`，覆盖时不会动原有部署配置和持久卷 |
-| `迁移到AWS/QuizKit_AWS迁移工具包.zip` | `python3 scripts/build-migration-package.py` | 迁移到 AWS。按 `aws/` 和 `windows/` 分目录，配合 `migration/AWS迁移指南.md` |
+| `release/QuizKit-<版本>-release.zip` | `python3 scripts/build-release-package.py` | 全新部署。含初始化部署脚本（`start.sh`、`start.ps1`、`compose.yaml`、`.env.example`、`Dockerfile`）和数据迁移脚本（`migration/`）。解压后 `cd QuizKit && ./start.sh` 即可 |
+| `update/QuizKit-<版本>-update.zip` | `python3 scripts/build-update-package.py` | 更新已有部署。**不含** `compose.yaml` 和 `.env`，覆盖时不会动原有部署配置和持久卷 |
+| `aws-migration/QuizKit-<版本>-aws-migration.zip` | `python3 scripts/build-migration-package.py` | 迁移到 AWS。按 `aws/` 和 `windows/` 分目录，配合 `migration/AWS迁移指南.md` |
+
+输出目录、文件名和包内清单一律用 ASCII：GitHub 会规范化非 ASCII 的 Release 附件名，原先的中文名会被折叠成同一个名字而相互覆盖，导致第二个附件上传失败。文件名里的版本号取自 `package.json` 的 `version`，升版本只需改那一处。
 
 每个包都会生成同名 `.sha256`，内部还带一份列出每个文件 sha256 的清单。脚本会解压回查校验，发现内容不符会直接失败。
 

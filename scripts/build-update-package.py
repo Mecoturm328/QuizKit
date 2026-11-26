@@ -7,8 +7,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
-OUT = ROOT / '更新包'
-ARCHIVE = OUT / 'QuizKit_覆盖更新包.zip'
+OUT = ROOT / 'update'
+# ASCII only: GitHub normalises non-ASCII release asset names.
+ARCHIVE = OUT / f'QuizKit-{VERSION}-update.zip'
 TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
@@ -40,11 +41,11 @@ assert 'src/PracticeAccuracy.jsx' in entries and 'server/practice.mjs' in entrie
 manifest = {
     'version': VERSION,
     'kind': 'application-only-overlay',
-    'instructions': '合并覆盖到原项目目录，保留原 .env、Compose 配置、数据库和持久卷。',
+    'instructions': 'Merge over the existing project directory. The original .env, Compose configuration, database and volumes are left untouched.',
     'files': [{'path': name, 'bytes': len(data), 'sha256': digest(data)}
               for name, data in sorted(entries.items())],
 }
-entries['更新文件清单.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
+entries['update-manifest.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
 OUT.mkdir(exist_ok=True)
 with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in sorted(entries.items()):

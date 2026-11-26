@@ -1,10 +1,10 @@
 """Build a complete release: the app plus the scripts needed to deploy it and to
 move its data. Never package local deployment data or credentials.
 
-Unlike 更新包 (an overlay for an existing deployment, which deliberately leaves
+Unlike the update package (an overlay for an existing deployment, which deliberately leaves
 compose.yaml and .env alone) this is what someone unpacks on a fresh machine:
 
-    unzip QuizKit_发布包.zip && cd QuizKit && ./start.sh
+    unzip QuizKit-<版本>-release.zip && cd QuizKit && ./start.sh
 
     python3 scripts/build-release-package.py
 """
@@ -16,8 +16,11 @@ import json
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '发布包'
-ARCHIVE = OUT / 'QuizKit_发布包.zip'
+VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
+OUT = ROOT / 'release'
+# ASCII only: GitHub normalises non-ASCII release asset names, and the
+# Chinese names all collapsed to the same thing and collided on upload.
+ARCHIVE = OUT / f'QuizKit-{VERSION}-release.zip'
 PREFIX = 'QuizKit/'
 
 # Deployment: what a first install needs. start.sh / start.ps1 generate .env
@@ -41,10 +44,9 @@ MIGRATION_DIRS = ['migration']
 
 # Nothing under these names may ever enter the archive.
 PROTECTED = {'.env', '.data', '.qa-data', 'data', 'backups', 'node_modules',
-             '更新包', '迁移到AWS', '发布包'}
+             'release', 'update', 'aws-migration'}
 BANNED_SUFFIXES = {'.key', '.dump', '.zip', '.sha256'}
 
-VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
 STAMP = (date.today().year, date.today().month, date.today().day, 0, 0, 0)
 
 
@@ -55,7 +57,7 @@ def digest(data):
 sources = [ROOT / name for name in DEPLOY_FILES + UPDATE_FILES + BUILD_FILES + DOC_FILES]
 for folder in APP_DIRS + MIGRATION_DIRS:
     directory = ROOT / folder
-    assert directory.is_dir(), f'缺少目录 {folder}，请先运行 pnpm build'
+    assert directory.is_dir(), f'missing directory {folder}; run pnpm build first'
     sources += sorted(p for p in directory.rglob('*') if p.is_file())
 
 entries = {}
@@ -75,20 +77,22 @@ for required in ['dist/index.html', 'compose.yaml', 'start.sh', 'start.ps1',
                  'migration/Export-QuizKitMigration.ps1',
                  'migration/Restore-QuizKitMigration.sh',
                  'migration/counts.sql', 'migration/AWS迁移指南.md']:
-    assert PREFIX + required in entries, f'发布包缺少 {required}'
+    assert PREFIX + required in entries, f'release package is missing {required}'
 
 manifest = {
     'version': VERSION,
     'kind': 'full-release',
     'containsUserData': False,
-    'instructions': '解压后进入 QuizKit 目录，Linux/macOS 运行 ./start.sh，Windows 运行 .\\start.ps1。'
-                    '首次启动会生成随机数据库密码并写入 .env。迁移已有数据见 migration/AWS迁移指南.md。',
+    'instructions': 'Unpack, enter the QuizKit directory, then run ./start.sh on Linux/macOS or '
+                    '.\\start.ps1 on Windows. The first start writes a random database password '
+                    'to .env. To bring data over from an existing deployment, see '
+                    'migration/AWS迁移指南.md.',
     'deployment': DEPLOY_FILES,
     'migration': sorted(name[len(PREFIX):] for name in entries if name.startswith(PREFIX + 'migration/')),
     'files': [{'path': name, 'bytes': len(data), 'sha256': digest(data)}
               for name, data in sorted(entries.items())],
 }
-entries['发布清单.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
+entries['release-manifest.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode()
 
 OUT.mkdir(exist_ok=True)
 with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:

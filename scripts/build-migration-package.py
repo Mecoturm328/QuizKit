@@ -6,14 +6,14 @@ import json
 
 root = Path(__file__).resolve().parents[1]
 VERSION = json.loads((root / 'package.json').read_text(encoding='utf-8'))['version']
-out = root / '迁移到AWS'
+out = root / 'aws-migration'
 out.mkdir(exist_ok=True)
 entries = {}
 
 def add(source, target):
     assert source.is_file() and not source.is_symlink(), source
     parts = PurePosixPath(target).parts
-    assert not set(parts).intersection({'.env', '.data', '.qa-data', 'node_modules', 'backups', '更新包', '迁移到AWS'}), target
+    assert not set(parts).intersection({'.env', '.data', '.qa-data', 'node_modules', 'backups', 'release', 'update', 'aws-migration'}), target
     assert source.suffix not in {'.dump', '.key', '.zip'} and source.name != '.DS_Store', source
     entries[target] = source.read_bytes()
 
@@ -35,8 +35,9 @@ add(root / 'migration/AWS迁移指南.md', 'AWS迁移指南.md')
 manifest = {'version': VERSION, 'containsUserData': False,
             'files': [{'path': name, 'bytes': len(data), 'sha256': sha256(data).hexdigest()}
                       for name, data in sorted(entries.items())]}
-entries['迁移工具清单.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode()
-archive = out / 'QuizKit_AWS迁移工具包.zip'
+entries['migration-manifest.json'] = (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode()
+# ASCII only: GitHub normalises non-ASCII release asset names.
+archive = out / f'QuizKit-{VERSION}-aws-migration.zip'
 with ZipFile(archive, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in sorted(entries.items()):
         info = ZipInfo(name, date_time=(2026, 11, 8, 0, 0, 0))
