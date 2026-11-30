@@ -76,6 +76,32 @@ test('真实 PostgreSQL 的隔离、导入、判分、重试与错题生命周�
     }, 'PUT');
     assert.equal((await a('/me')).data.settings.confirmBeforeSubmit, true);
     assert.equal((await a('/me')).data.settings.showPracticeProgress, false, '修改其他偏好不应重置进度显示设置');
+    // 字号：默认跟随系统（1），保存后随账号走，且不被其他偏好的保存重置
+    assert.equal((await a('/me')).data.settings.fontScale, 1, '默认应为跟随系统');
+    assert.equal((await a('/settings', {
+      theme: 'dark',
+      removeAfter: 2,
+      dailyGoal: 30,
+      fontScale: 1.25
+    }, 'PUT')).data.fontScale, 1.25);
+    assert.equal((await a('/me')).data.settings.fontScale, 1.25);
+    assert.equal((await b('/me')).data.settings.fontScale, 1, '字号是每个账号各自的设置');
+    await a('/settings', {
+      theme: 'dark',
+      removeAfter: 2,
+      dailyGoal: 30
+    }, 'PUT');
+    assert.equal((await a('/me')).data.settings.fontScale, 1.25, '保存其他偏好不应重置字号');
+    // 超出范围的倍数会被拒绝，避免把界面放到不可用的大小
+    for (const value of [0.2, 3, 'large', null]) {
+      assert.equal((await a('/settings', {
+        theme: 'dark',
+        removeAfter: 2,
+        dailyGoal: 30,
+        fontScale: value
+      }, 'PUT')).status, 400, String(value));
+    }
+    assert.equal((await a('/me')).data.settings.fontScale, 1.25, '被拒绝的请求不应改动已保存的字号');
     for (const value of ['false', 0, null]) assert.equal((await a('/settings', {
       theme: 'dark',
       removeAfter: 2,

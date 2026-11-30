@@ -30,6 +30,28 @@ function readStartPage() {
   }
 }
 const startPage = readStartPage();
+
+// The chosen scale lives on the server, but it only arrives with /api/me — a
+// few frames after first paint. Without a hint the whole page renders at the
+// system size and then jumps for anyone not on 跟随系统, so the last applied
+// value is also kept per browser and put on the root before React renders.
+// The hint is not per account: with two accounts in one browser the first paint
+// can use the other one's scale for a frame, and the server's value corrects it.
+const FONT_SCALE_KEY = 'quizkit:font-scale';
+function applyFontScale(scale) {
+  document.documentElement.style.setProperty('--font-scale', String(scale));
+  try {
+    localStorage.setItem(FONT_SCALE_KEY, String(scale));
+  } catch {
+    /* storage unavailable; the scale still applies for this visit */
+  }
+}
+try {
+  const remembered = Number(localStorage.getItem(FONT_SCALE_KEY));
+  if (remembered >= 0.8 && remembered <= 1.5) document.documentElement.style.setProperty('--font-scale', String(remembered));
+} catch {
+  /* storage unavailable; first paint simply uses the system size */
+}
 const navItems = [['home', '学习空间', LayoutGrid], ['banks', '我的题库', BookOpen], ['quiz', '随机测验', Shuffle], ['bookmarked', '我的收藏', Bookmark], ['import', '导入题目', Upload]];
 function App() {
   const [activeTheme, setActiveTheme] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -88,6 +110,9 @@ function App() {
   useEffect(() => {
     if (user) refresh();
   }, [user?.id, refresh]);
+  // The stylesheet reads --font-scale off the root element; 1 leaves the
+  // browser's own font size alone, which is what 「跟随系统」 means.
+  useEffect(() => applyFontScale(user?.settings.fontScale ?? 1), [user?.settings.fontScale]);
   useEffect(() => {
     const mode = user?.settings.theme || 'system',
       media = matchMedia('(prefers-color-scheme: dark)');

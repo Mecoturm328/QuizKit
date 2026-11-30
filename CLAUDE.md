@@ -78,6 +78,16 @@ pnpm format:check      # 只检查，不改文件
 
 题目改版会 `revision + 1`，作答记录里存当时的 revision，所以恢复练习时能认出"这条作答是旧版的"。
 
+## 字号
+
+全站 `font-size` 一律用 rem，唯一的根字号在 `src/styles.css` 的 `html` 规则里：`calc(100% * var(--font-scale, 1))`。`100%` 相对浏览器默认字号解析，所以 scale=1 就是「跟随系统」，手动档位是在系统字号之上的倍数而不是替换它——写成固定 px 会把用户的系统设置覆盖掉。
+
+`--font-scale` 由 `src/main.jsx` 从 `user.settings.fontScale` 写到 documentElement 上。服务端的默认值在 `userView`（不是 schema.sql）：`CREATE TABLE IF NOT EXISTS` 不会更新既有表的列默认值，老账号的 `settings` 里没有这个键，靠 `userView` 补齐，和 `showPracticeProgress` 同一套做法。
+
+**新增样式不要写 `font-size: Npx`，也不要写 `font: 12px/1.8 ...` 这种简写**——简写同样设定字号，而且更容易漏掉：`.json-editor` 当初就是因为用了简写而没被换算，放大字号时整个 JSON 编辑器纹丝不动。`tests/font-scale.test.mjs` 两种写法都会拦截，并校验每个 rem 值还原后仍是原设计的像素刻度。
+
+跟字号绑在一起的**行高和行距**也要用 rem。连线题是个例子：`.match-column button` 的高度、`.match-column` 的 `gap` 和 `.matching-lines` 的 `height:calc(100% + 0.75rem)` 必须保持 52:12 的比例，因为连线 SVG（`src/Practice.jsx` 的 `matching-lines`）用 `viewBox="0 0 100 n*64"` 加 `preserveAspectRatio="none"` 按这个比例定位端点。只放大文字会让选项文字溢出按钮，只放大按钮会让连线错位。
+
 ## PWA
 
 `public/manifest.webmanifest` 和 `public/sw.js` 是静态文件，Vite 原样复制到 `dist/`，由 `express.static` 提供；SPA fallback 在它之后注册，不会抢走它们。

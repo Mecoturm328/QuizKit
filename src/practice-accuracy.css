@@ -11,7 +11,7 @@
   border-radius:999px;
   color:var(--accent-dark);
   background:var(--accent-soft);
-  font-size:11px;
+  font-size:0.6875rem;
   line-height:1.4;
   white-space:nowrap;
   flex-shrink:0;
@@ -19,7 +19,7 @@
 }
 
 .practice-accuracy-bubble strong  {
-  font-size:12px;
+  font-size:0.75rem;
   font-variant-numeric:tabular-nums
 }
 
@@ -52,7 +52,7 @@
   color:var(--text);
   background:var(--panel-solid);
   box-shadow:0 12px 40px rgba(20,45,39,.16);
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.5
 }
 
@@ -87,11 +87,11 @@
 }
 
 .practice-accuracy-heading>strong  {
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .practice-accuracy-heading>span  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   font-variant-numeric:tabular-nums
 }
@@ -126,17 +126,17 @@
   align-items:center;
   flex-wrap:wrap;
   gap:4px;
-  font-size:10px
+  font-size:0.625rem
 }
 
 .practice-accuracy-stats strong  {
-  font-size:25px;
+  font-size:1.5625rem;
   line-height:1.2;
   font-variant-numeric:tabular-nums
 }
 
 .practice-accuracy-stats strong small  {
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:400;
   margin-left:4px
 }
@@ -147,7 +147,7 @@
 
 .practice-accuracy-popover .practice-accuracy-note  {
   margin:12px 0 0;
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.7;
   color:var(--muted)
 }

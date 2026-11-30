@@ -1,8 +1,11 @@
-import { ArrowDownToLine, Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Sun, Target } from 'lucide-react';
+import { ALargeSmall, ArrowDownToLine, Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Sun, Target } from 'lucide-react';
 import { Modal, Spinner, Toggle } from './ui';
 import { api } from './api';
 import useInstallPrompt from './useInstallPrompt';
 import { useEffect, useState } from 'react';
+// 「学习与错题」是延迟保存的表单，这些字段由它自己掌握，外部变化不得覆盖用户
+// 正在输入的内容。
+const FORM_KEYS = ['removeAfter', 'dailyGoal', 'quizCount', 'shuffleOptions', 'confirmBeforeSubmit'];
 export default function SettingsPage({
   user,
   saveSettings,
@@ -25,7 +28,28 @@ export default function SettingsPage({
   useEffect(() => {
     load();
   }, []);
-  useEffect(() => setPrefs(user.settings), [user.settings]);
+  // 主题和字号点一下就保存，会给 user.settings 换一个新对象。原来这里整体替换
+  // prefs，于是下面「学习与错题」表单里还没提交的输入会被悄悄还原——用户以为改了，
+  // 实际保存回去的是旧值。改成分开同步：表单自己的字段只在服务端的值真的变了时才
+  // 回填，其余字段（主题、字号、显示练习进度，以及以后新增的）照常合并进来，
+  // 保证提交整个 prefs 时不会把别处改过的设置写回旧值。
+  const formValues = FORM_KEYS.map(key => user.settings[key]);
+  const formSignature = JSON.stringify(formValues);
+  useEffect(() => {
+    setPrefs(current => {
+      const merged = {
+        ...current
+      };
+      for (const [key, value] of Object.entries(user.settings)) if (!FORM_KEYS.includes(key)) merged[key] = value;
+      return merged;
+    });
+  }, [user.settings]);
+  useEffect(() => {
+    setPrefs(current => ({
+      ...current,
+      ...Object.fromEntries(FORM_KEYS.map((key, index) => [key, formValues[index]]))
+    }));
+  }, [formSignature]);
   async function saveAI(e) {
     e.preventDefault();
     setBusy(true);
@@ -64,6 +88,19 @@ export default function SettingsPage({
       {user.settings.theme === key && <CheckCircle2 size={16} />}
     </span>
   </button>)}</div></section><section className="settings-card glass"><div className="section-heading">
+    <h2><ALargeSmall size={20} />字号</h2>
+  </div><p>设置网站的文字大小。</p><div className="font-choices">{[[1, '跟随系统'], [0.875, '小'], [1.125, '大'], [1.25, '特大']].map(([value, label]) => <button type="button" key={label} className={(user.settings.fontScale ?? 1) === value ? 'selected' : ''} aria-pressed={(user.settings.fontScale ?? 1) === value} onClick={() => saveSettings({
+              ...user.settings,
+              fontScale: value
+            }).catch(e => notify(e.message, 'error'))}>
+    <span className="font-sample" style={{
+                fontSize: 15 * value + 'px'
+              }} aria-hidden="true">Aa</span>
+    <span>
+      {label}
+      {(user.settings.fontScale ?? 1) === value && <CheckCircle2 size={16} />}
+    </span>
+  </button>)}</div><div className="setting-note"><SlidersHorizontal size={16} />「跟随系统」沿用浏览器和手机系统的文字大小设置。其余档位在系统字号的基础上继续放大或缩小，不会覆盖你在系统里调大的字。</div></section><section className="settings-card glass"><div className="section-heading">
     <h2><Smartphone size={20} />安装到设备</h2>
   </div><p className="setting-hint">安装后从主屏幕或桌面直接打开，没有浏览器地址栏，和原生应用一样。题目与进度仍然保存在服务器，换设备登录即可继续。</p>{installed ? <div className="setting-note"><CheckCircle2 size={16} />已经以应用方式运行。</div> : <>{canInstall && <button type="button" className="secondary" onClick={async () => {
               const outcome = await install();

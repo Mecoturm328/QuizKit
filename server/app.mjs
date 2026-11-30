@@ -83,6 +83,10 @@ const userView = u => ({
     quizCount: 20,
     confirmBeforeSubmit: true,
     showPracticeProgress: true,
+    // 1 = follow the browser's own font size. Accounts created before this
+    // setting have no such key, and CREATE TABLE IF NOT EXISTS never updates
+    // the column default of an existing table, so the default lives here.
+    fontScale: 1,
     ...u.settings
   }
 });
@@ -160,6 +164,9 @@ app.put('/api/settings', async (req, res) => {
     shuffleOptions: z.boolean().default(false),
     confirmBeforeSubmit: z.boolean().default(true),
     showPracticeProgress: z.boolean().default(req.user.settings.showPracticeProgress ?? true),
+    // Multiplies the browser's own font size rather than replacing it, so the
+    // reader's system text-size setting is never overridden. 1 = 跟随系统.
+    fontScale: z.number().min(0.8).max(1.5).default(req.user.settings.fontScale ?? 1),
     quizCount: z.number().int().min(1).max(500).default(20)
   }).parse(req.body);
   await pool.query('UPDATE users SET settings=$1 WHERE id=$2', [settings, req.user.id]);

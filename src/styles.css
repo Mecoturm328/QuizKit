@@ -53,6 +53,16 @@
   box-sizing:border-box
 }
 
+/* The whole type scale is expressed in rem, so this is the single place that
+   decides text size. 100% is the browser's own default font size, which on
+   phones follows the operating system's text-size setting — that is what
+   「跟随系统」 means here. A manual choice multiplies that instead of replacing it,
+   so someone who enlarged text system-wide keeps the enlargement and gets the
+   adjustment on top. */
+html  {
+  font-size:calc(100% * var(--font-scale, 1))
+}
+
 body  {
   margin:0;
   min-width:340px
@@ -134,12 +144,12 @@ label  {
   display:flex;
   flex-direction:column;
   gap:9px;
-  font-size:13px;
+  font-size:0.8125rem;
   font-weight:500
 }
 
 label small  {
-  font-size:11px;
+  font-size:0.6875rem;
   line-height:1.6;
   color:var(--muted);
   font-weight:400
@@ -236,7 +246,7 @@ svg  {
 }
 
 .brand strong  {
-  font-size:23px;
+  font-size:1.4375rem;
   letter-spacing:2px;
   display:flex;
   gap:9px;
@@ -244,7 +254,7 @@ svg  {
 }
 
 .brand-en  {
-  font-size:9px;
+  font-size:0.5625rem;
   font-weight:600;
   letter-spacing:1.5px;
   color:var(--muted);
@@ -252,7 +262,7 @@ svg  {
 }
 
 .brand small  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   letter-spacing:1px;
   margin-top:4px;
@@ -260,7 +270,7 @@ svg  {
 }
 
 .workspace-label  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--subtle);
   letter-spacing:1.5px;
   margin:45px 14px 16px
@@ -278,7 +288,7 @@ svg  {
   gap:13px;
   text-align:left;
   padding:0 14px;
-  font-size:13px;
+  font-size:0.8125rem;
   border-radius:11px;
   color:var(--muted);
   width:100%
@@ -298,7 +308,7 @@ svg  {
 
 .sidebar nav em  {
   font-style:normal;
-  font-size:10px;
+  font-size:0.625rem;
   margin-left:auto;
   border-radius:6px;
   background:#ffffff70;
@@ -306,7 +316,7 @@ svg  {
 }
 
 .mini-ai  {
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--accent);
   background:var(--accent-soft);
   border:1px solid #79b9a329;
@@ -326,7 +336,7 @@ svg  {
   border-radius:14px;
   padding:16px 14px;
   margin:49px 3px 25px;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .tip-spark  {
@@ -336,7 +346,7 @@ svg  {
 }
 
 .sidebar-tip strong  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .sidebar-tip p  {
@@ -351,7 +361,7 @@ svg  {
   gap:20px;
   color:var(--accent);
   padding:0;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .sidebar-bottom  {
@@ -375,17 +385,17 @@ svg  {
   background:linear-gradient(130deg,#eee0ca,#e8d2bd);
   border:2px solid #fff9;
   border-radius:50%;
-  font-size:13px;
+  font-size:0.8125rem;
   color:#94795e;
   flex-shrink:0
 }
 
 .profile strong  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .profile small  {
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--muted);
   display:block;
   margin-top:5px
@@ -398,7 +408,7 @@ svg  {
 .avatar.small  {
   width:30px;
   height:30px;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .main  {
@@ -419,7 +429,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:14px;
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
@@ -435,7 +445,7 @@ svg  {
 }
 
 .date-label  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
@@ -476,7 +486,7 @@ svg  {
 }
 
 .eyebrow  {
-  font-size:9px;
+  font-size:0.5625rem;
   letter-spacing:2px;
   color:var(--accent);
   font-weight:600;
@@ -484,13 +494,13 @@ svg  {
 }
 
 .page-heading h1  {
-  font-size:27px;
+  font-size:1.6875rem;
   letter-spacing:-.8px;
   line-height:1.45
 }
 
 .greeting-dot  {
-  font-size:25px;
+  font-size:1.5625rem;
   color:#c4b280;
   font-weight:400;
   margin-left:15px;
@@ -498,7 +508,7 @@ svg  {
 }
 
 .page-heading p  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   margin-top:8px;
   line-height:1.7
@@ -512,7 +522,7 @@ svg  {
   min-height:41px;
   border-radius:10px;
   padding:10px 18px;
-  font-size:12px;
+  font-size:0.75rem;
   font-weight:500;
   white-space:nowrap
 }
@@ -551,7 +561,7 @@ svg  {
   justify-content:center;
   gap:7px;
   color:var(--accent);
-  font-size:11px;
+  font-size:0.6875rem;
   padding:4px 0
 }
 
@@ -584,7 +594,7 @@ svg  {
   align-items:center;
   gap:7px;
   color:#6b9385;
-  font-size:10px;
+  font-size:0.625rem;
   letter-spacing:.5px
 }
 
@@ -598,7 +608,7 @@ svg  {
 }
 
 .hero h2  {
-  font-size:32px;
+  font-size:2rem;
   line-height:1.5;
   font-weight:600;
   margin:13px 0 8px;
@@ -610,7 +620,7 @@ svg  {
 }
 
 .hero p  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
@@ -622,13 +632,13 @@ svg  {
 }
 
 .hero-bottom>span  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
 .hero-bottom .primary  {
   min-height:39px;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .hero-art  {
@@ -757,13 +767,13 @@ svg  {
 }
 
 .art-spark  {
-  font-size:24px;
+  font-size:1.5rem;
   left:22%;
   top:24%
 }
 
 .art-spark-small  {
-  font-size:31px;
+  font-size:1.9375rem;
   left:78%;
   top:19%;
   color:#d0c9a8
@@ -786,7 +796,7 @@ svg  {
   gap:9px;
   align-items:center;
   color:var(--muted);
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .stat-top>svg  {
@@ -822,7 +832,7 @@ svg  {
 }
 
 .stat-value  {
-  font-size:29px;
+  font-size:1.8125rem;
   line-height:1.3;
   font-weight:550;
   margin:12px 0 7px;
@@ -831,14 +841,14 @@ svg  {
 }
 
 .stat-value small  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   margin-left:7px;
   font-weight:400
 }
 
 .stat-card p  {
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--muted)
 }
 
@@ -868,18 +878,18 @@ svg  {
   display:flex;
   align-items:center;
   gap:9px;
-  font-size:16px
+  font-size:1rem
 }
 
 .section-heading h3  {
   display:flex;
   align-items:center;
   gap:7px;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .count-pill  {
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:400;
   padding:2px 6px;
   border-radius:6px;
@@ -924,7 +934,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:7px;
-  font-size:15px;
+  font-size:0.9375rem;
   font-weight:600;
   padding:0;
   line-height:1.6;
@@ -941,7 +951,7 @@ svg  {
 }
 
 .bank-card>p  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   line-height:1.8;
   margin-top:7px;
@@ -951,7 +961,7 @@ svg  {
 .bank-meta  {
   display:flex;
   gap:8px;
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   margin-top:14px
 }
@@ -960,18 +970,18 @@ svg  {
   display:flex;
   justify-content:space-between;
   margin:17px 0 7px;
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--muted)
 }
 
 .bank-progress-label strong  {
   color:var(--accent);
-  font-size:11px;
+  font-size:0.6875rem;
   font-weight:500
 }
 
 .bank-progress-label small  {
-  font-size:8px
+  font-size:0.5rem
 }
 
 .progress-track  {
@@ -994,7 +1004,7 @@ svg  {
   display:flex;
   align-items:center;
   justify-content:space-between;
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--accent);
   height:42px;
   margin-top:13px;
@@ -1031,18 +1041,18 @@ svg  {
 }
 
 .new-bank-card strong  {
-  font-size:13px;
+  font-size:0.8125rem;
   font-weight:500
 }
 
 .new-bank-card p  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   margin:10px 0 17px
 }
 
 .new-bank-card small  {
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--subtle);
   letter-spacing:.3px
 }
@@ -1068,7 +1078,7 @@ svg  {
   align-items:center;
   justify-content:space-between;
   gap:16px;
-  font-size:11px;
+  font-size:0.6875rem;
   padding:6px
 }
 
@@ -1079,7 +1089,7 @@ svg  {
   gap:9px;
   padding:12px 6px;
   text-align:left;
-  font-size:11px;
+  font-size:0.6875rem;
   border-radius:7px
 }
 
@@ -1128,7 +1138,7 @@ svg  {
 }
 
 .tag  {
-  font-size:10px;
+  font-size:0.625rem;
   display:inline-flex;
   align-items:center;
   padding:4px 8px;
@@ -1142,20 +1152,20 @@ svg  {
 .tag.neutral  {
   background:var(--line);
   color:var(--muted);
-  font-size:9px
+  font-size:0.5625rem
 }
 
 .weekly-number  {
   display:flex;
   align-items:baseline;
-  font-size:28px;
+  font-size:1.75rem;
   font-weight:500;
   gap:9px;
   margin-top:5px
 }
 
 .weekly-number small  {
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:400;
   color:var(--muted)
 }
@@ -1184,7 +1194,7 @@ svg  {
 }
 
 .bar-column small  {
-  font-size:9px;
+  font-size:0.5625rem;
   color:var(--muted)
 }
 
@@ -1211,7 +1221,7 @@ svg  {
 }
 
 .weekly-foot  {
-  font-size:9px;
+  font-size:0.5625rem;
   display:flex;
   gap:7px;
   align-items:center;
@@ -1233,13 +1243,13 @@ svg  {
 .insight-card blockquote  {
   margin:17px 0;
   font-family:Georgia,"Songti SC",serif;
-  font-size:19px;
+  font-size:1.1875rem;
   color:#667e6b;
   line-height:1.7
 }
 
 .insight-card p  {
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.9;
   color:var(--muted);
   margin-bottom:17px
@@ -1251,7 +1261,7 @@ svg  {
   align-items:center;
   padding:30px 0 24px;
   color:var(--subtle);
-  font-size:9px;
+  font-size:0.5625rem;
   letter-spacing:.4px
 }
 
@@ -1259,7 +1269,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:6px;
-  font-size:8px;
+  font-size:0.5rem;
   letter-spacing:1.1px
 }
 
@@ -1280,7 +1290,7 @@ svg  {
   border:0;
   width:160px;
   padding:9px 0;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .search input:focus-visible  {
@@ -1294,7 +1304,7 @@ svg  {
   padding:15px 18px;
   border-radius:12px;
   background:var(--accent-soft);
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--accent);
   line-height:1.7;
   margin:20px 0
@@ -1323,7 +1333,7 @@ svg  {
 .pills button  {
   padding:8px 11px;
   border-radius:8px;
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
@@ -1348,7 +1358,7 @@ svg  {
 
 .row-number  {
   color:var(--subtle);
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .question-row-body  {
@@ -1361,12 +1371,12 @@ svg  {
   align-items:center;
   gap:9px;
   flex-wrap:wrap;
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
 .question-title  {
-  font-size:14px;
+  font-size:0.875rem;
   text-align:left;
   line-height:1.8;
   display:block;
@@ -1376,7 +1386,7 @@ svg  {
 
 .question-row-body>small  {
   color:var(--muted);
-  font-size:10px
+  font-size:0.625rem
 }
 
 .empty  {
@@ -1398,11 +1408,11 @@ svg  {
 
 .empty h3  {
   color:var(--text);
-  font-size:19px
+  font-size:1.1875rem
 }
 
 .empty p  {
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.8;
   margin:15px 0 24px
 }
@@ -1414,7 +1424,7 @@ svg  {
   gap:12px;
   color:var(--muted);
   padding:60px 20px;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .spin  {
@@ -1443,7 +1453,7 @@ svg  {
   border-radius:13px;
   padding:14px 18px;
   color:var(--accent);
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .toast.error  {
@@ -1478,7 +1488,7 @@ svg  {
 }
 
 .modal p  {
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.9;
   color:var(--muted)
 }
@@ -1498,19 +1508,19 @@ svg  {
   display:flex;
   align-items:center;
   justify-content:space-between;
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   margin-bottom:16px
 }
 
 .practice-top>span:last-child  {
-  font-size:16px;
+  font-size:1rem;
   color:var(--text)
 }
 
 .practice-top small  {
   color:var(--muted);
-  font-size:12px
+  font-size:0.75rem
 }
 
 .session-progress  {
@@ -1540,14 +1550,14 @@ svg  {
 }
 
 .question-index  {
-  font-size:10px;
+  font-size:0.625rem;
   letter-spacing:1.5px;
   color:var(--subtle);
   margin:27px 0 13px
 }
 
 .quiz-card h2  {
-  font-size:20px;
+  font-size:1.25rem;
   line-height:1.8;
   white-space:pre-wrap;
   font-weight:550;
@@ -1556,7 +1566,7 @@ svg  {
 
 .quiz-instruction  {
   color:var(--muted);
-  font-size:11px;
+  font-size:0.6875rem;
   margin:12px 0 25px;
   line-height:1.8
 }
@@ -1576,7 +1586,7 @@ svg  {
   border:1px solid var(--line);
   border-radius:12px;
   background:var(--input);
-  font-size:13px;
+  font-size:0.8125rem;
   min-height:59px;
   line-height:1.6
 }
@@ -1594,7 +1604,7 @@ svg  {
   border:1px solid var(--line);
   border-radius:50%;
   color:var(--muted);
-  font-size:11px;
+  font-size:0.6875rem;
   flex-shrink:0
 }
 
@@ -1667,7 +1677,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:6px;
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
@@ -1695,18 +1705,18 @@ svg  {
 }
 
 .answer-result strong  {
-  font-size:14px;
+  font-size:0.875rem;
   font-weight:500
 }
 
 .answer-result>p  {
   color:var(--muted);
-  font-size:11px;
+  font-size:0.6875rem;
   margin:10px 0 15px
 }
 
 .correct-answer  {
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.8;
   padding:13px 15px;
   background:var(--accent-soft);
@@ -1716,7 +1726,7 @@ svg  {
 }
 
 .correct-answer>span  {
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:600;
   display:block;
   margin-bottom:4px
@@ -1737,7 +1747,7 @@ svg  {
 }
 
 .analysis-card .section-heading h3  {
-  font-size:13px;
+  font-size:0.8125rem;
   flex-wrap:wrap
 }
 
@@ -1758,17 +1768,17 @@ svg  {
   gap:14px;
   color:var(--subtle);
   padding:26px 0 15px;
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.9
 }
 
 .analysis-placeholder small  {
-  font-size:10px
+  font-size:0.625rem
 }
 
 .label-text  {
   color:var(--accent);
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:600;
   display:flex;
   align-items:center;
@@ -1776,7 +1786,7 @@ svg  {
 }
 
 .reference-explanation p,.ai-explanation p  {
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:2;
   white-space:pre-wrap;
   margin-top:10px;
@@ -1790,7 +1800,7 @@ svg  {
 }
 
 .ai-explanation>small  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   display:block;
   margin-top:20px;
@@ -1803,14 +1813,14 @@ svg  {
 }
 
 .practice-side h3  {
-  font-size:13px;
+  font-size:0.8125rem;
   display:flex;
   align-items:center;
   gap:7px
 }
 
 .practice-navigation>p,.practice-settings p  {
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.8;
   color:var(--muted);
   margin:10px 0 20px
@@ -1829,7 +1839,7 @@ svg  {
   aspect-ratio:1;
   border-radius:9px;
   border:1px solid var(--line);
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   background:var(--input)
 }
@@ -1857,7 +1867,7 @@ svg  {
   margin-top:20px;
   border-top:1px solid var(--line);
   color:var(--muted);
-  font-size:9px
+  font-size:0.5625rem
 }
 
 .dot-legend span  {
@@ -1892,14 +1902,14 @@ svg  {
   justify-content:space-between;
   gap:10px;
   margin-top:22px;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .practice-tip  {
   display:flex;
   gap:8px;
   color:var(--muted);
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.9;
   border-top:1px solid var(--line);
   padding-top:16px
@@ -1911,12 +1921,12 @@ svg  {
 }
 
 .blank-fields label  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
 .blank-fields input  {
-  font-size:14px;
+  font-size:0.875rem;
   color:var(--text)
 }
 
@@ -1942,7 +1952,7 @@ svg  {
 }
 
 .order-index  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   background:var(--accent-soft);
   border-radius:5px;
@@ -1951,7 +1961,7 @@ svg  {
 
 .order-item strong  {
   font-weight:400;
-  font-size:13px;
+  font-size:0.8125rem;
   flex:1
 }
 
@@ -1971,11 +1981,15 @@ svg  {
   z-index:1;
   display:flex;
   flex-direction:column;
-  gap:12px
+  /* 0.75rem = 12px：与按钮高度同比例，见 .match-column button */
+  gap:0.75rem
 }
 
 .match-column button  {
-  height:52px;
+  /* 3.25rem = 52px。写成 rem 让行高随字号一起放大，否则放大后的选项文字会溢出
+     按钮、压到相邻选项上。必须和 .match-column 的 gap 保持 52:12 的比例，连线
+     SVG（src/Practice.jsx 的 matching-lines）按这个比例定位端点。 */
+  height:3.25rem;
   width:100%;
   display:flex;
   align-items:center;
@@ -1984,7 +1998,7 @@ svg  {
   border-radius:9px;
   border:1px solid var(--line);
   background:var(--panel-solid);
-  font-size:12px;
+  font-size:0.75rem;
   gap:8px
 }
 
@@ -2014,7 +2028,10 @@ svg  {
   position:absolute;
   inset:0;
   width:100%;
-  height:calc(100% + 12px);
+  /* 这里补的正是一行的行距：补上之后 SVG 高度等于 n×(行高+行距)，和
+     viewBox 的 n×64 单位一一对应，端点才落在按钮正中。必须跟着字号缩放，
+     写死 12px 的话放大后端点会线性漂移。 */
+  height:calc(100% + 0.75rem);
   pointer-events:none
 }
 
@@ -2040,12 +2057,12 @@ svg  {
 }
 
 .complete-card h1  {
-  font-size:27px;
+  font-size:1.6875rem;
   margin:20px 0
 }
 
 .complete-card p  {
-  font-size:13px;
+  font-size:0.8125rem;
   color:var(--muted)
 }
 
@@ -2060,12 +2077,12 @@ svg  {
   display:flex;
   flex-direction:column;
   gap:10px;
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted)
 }
 
 .complete-stats strong  {
-  font-size:30px;
+  font-size:1.875rem;
   font-weight:500;
   color:var(--accent)
 }
@@ -2082,7 +2099,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:10px;
-  font-size:12px;
+  font-size:0.75rem;
   white-space:nowrap;
   color:var(--muted)
 }
@@ -2095,7 +2112,7 @@ svg  {
   display:grid;
   place-items:center;
   font-weight:400;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .import-steps>div  {
@@ -2161,17 +2178,17 @@ svg  {
 }
 
 .drop-zone h2  {
-  font-size:18px
+  font-size:1.125rem
 }
 
 .drop-zone p  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   margin:12px 0 20px
 }
 
 .drop-zone>small  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   display:block;
   line-height:1.8;
@@ -2183,7 +2200,7 @@ svg  {
   align-items:center;
   gap:16px;
   color:var(--subtle);
-  font-size:10px;
+  font-size:0.625rem;
   margin:24px 0
 }
 
@@ -2195,7 +2212,7 @@ svg  {
 
 .paste-input  {
   min-height:155px;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .import-actions  {
@@ -2207,7 +2224,7 @@ svg  {
 }
 
 .import-actions>span  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   line-height:1.7;
   max-width:65%
@@ -2219,7 +2236,7 @@ svg  {
 }
 
 .import-help h3  {
-  font-size:15px;
+  font-size:0.9375rem;
   line-height:1.7;
   margin:20px 0 17px
 }
@@ -2230,7 +2247,7 @@ svg  {
   display:grid;
   gap:16px;
   color:var(--muted);
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .import-help li  {
@@ -2250,11 +2267,11 @@ svg  {
 }
 
 .import-help h4  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .import-help p  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   line-height:1.9;
   margin:13px 0
@@ -2267,18 +2284,18 @@ svg  {
 }
 
 .import-help .small-note  {
-  font-size:10px;
+  font-size:0.625rem;
   margin-top:25px
 }
 
 .extracted-text  {
   min-height:350px;
   margin-top:20px;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .muted-text  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   line-height:1.8
 }
@@ -2316,7 +2333,7 @@ svg  {
 }
 
 .import-preview summary strong  {
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.7;
   font-weight:500;
   flex:1
@@ -2333,19 +2350,19 @@ svg  {
 }
 
 .preview-question p  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted)
 }
 
 .preview-question label  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
 .preview-question textarea  {
   min-height:75px;
   color:var(--text);
-  font-size:12px
+  font-size:0.75rem
 }
 
 .preview-question .text-button  {
@@ -2353,7 +2370,7 @@ svg  {
 }
 
 .json-editor  {
-  font:12px/1.8 ui-monospace,monospace;
+  font:0.75rem/1.8 ui-monospace,monospace;
   min-height:400px;
   margin-top:20px
 }
@@ -2372,7 +2389,7 @@ svg  {
 }
 
 .settings-card h2  {
-  font-size:16px;
+  font-size:1rem;
   display:flex;
   align-items:center;
   gap:9px
@@ -2384,7 +2401,7 @@ svg  {
 
 .settings-card>p  {
   color:var(--muted);
-  font-size:11px;
+  font-size:0.6875rem;
   line-height:1.9;
   margin:12px 0 23px
 }
@@ -2413,12 +2430,64 @@ svg  {
   align-items:center;
   justify-content:center;
   gap:6px;
-  font-size:10px;
+  font-size:0.625rem;
   padding:13px 4px
 }
 
 .theme-choices>button>span>svg:last-child:not(:first-child)  {
   width:13px
+}
+
+.font-choices  {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px
+}
+
+.font-choices>button  {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:6px;
+  padding:12px 4px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--input)
+}
+
+.font-choices>button.selected  {
+  outline:2px solid var(--accent);
+  outline-offset:2px
+}
+
+.font-choices>button>span:last-child  {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  font-size:0.625rem;
+  color:var(--muted)
+}
+
+.font-choices>button.selected>span:last-child  {
+  color:var(--text)
+}
+
+/* Deliberately sized in px from the inline style, so the four swatches always
+   show their relative difference whatever the current scale is. */
+.font-sample  {
+  display:grid;
+  place-items:center;
+  height:34px;
+  line-height:1;
+  font-weight:650;
+  color:var(--accent-dark)
+}
+
+@media (max-width:560px)  {
+  .font-choices  {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
 }
 
 .theme-preview  {
@@ -2493,12 +2562,12 @@ svg  {
 }
 
 .setting-row strong  {
-  font-size:12px;
+  font-size:0.75rem;
   font-weight:500
 }
 
 .setting-row p  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   line-height:1.8;
   margin-top:6px;
@@ -2508,7 +2577,7 @@ svg  {
 .setting-row select  {
   width:145px;
   flex-shrink:0;
-  font-size:11px;
+  font-size:0.6875rem;
   padding:10px
 }
 
@@ -2516,13 +2585,13 @@ svg  {
   display:flex;
   align-items:center;
   gap:9px;
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted)
 }
 
 .input-unit input  {
   width:70px;
-  font-size:12px;
+  font-size:0.75rem;
   padding:10px
 }
 
@@ -2530,7 +2599,7 @@ svg  {
   display:flex;
   align-items:flex-start;
   gap:9px;
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.9;
   color:var(--muted);
   padding:18px 0
@@ -2542,11 +2611,11 @@ svg  {
 
 .ai-settings label  {
   margin-bottom:19px;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .ai-settings input  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .ai-settings .form-grid  {
@@ -2601,7 +2670,7 @@ svg  {
 }
 
 .auth-intro h1  {
-  font-size:43px;
+  font-size:2.6875rem;
   line-height:1.6;
   letter-spacing:-1px;
   margin:16px 0
@@ -2613,7 +2682,7 @@ svg  {
 
 .auth-intro>p  {
   color:var(--muted);
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:2.1
 }
 
@@ -2623,12 +2692,12 @@ svg  {
 }
 
 .auth-card h2  {
-  font-size:24px;
+  font-size:1.5rem;
   margin:24px 0 10px
 }
 
 .auth-card>p  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   line-height:1.8;
   margin-bottom:30px
@@ -2636,11 +2705,11 @@ svg  {
 
 .auth-card label  {
   margin:18px 0;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .auth-card input  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .auth-card>.primary  {
@@ -2652,7 +2721,7 @@ svg  {
 }
 
 .privacy-note  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   display:flex;
   align-items:center;
@@ -2713,7 +2782,7 @@ svg  {
   box-shadow:0 7px 20px #436e5612;
   padding:12px 15px;
   border-radius:12px;
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--accent)
 }
 
@@ -2791,7 +2860,7 @@ svg  {
     height:310px
   }
   .hero h2  {
-    font-size:37px
+    font-size:2.3125rem
   }
   .stats-grid  {
     gap:20px
@@ -2857,7 +2926,7 @@ svg  {
     right:-15px
   }
   .hero h2  {
-    font-size:29px
+    font-size:1.8125rem
   }
   .hero-bottom>span  {
     display:none
@@ -2867,7 +2936,7 @@ svg  {
   }
   .stat-top  {
     gap:6px;
-    font-size:10px
+    font-size:0.625rem
   }
   .stats-grid  {
     gap:11px
@@ -2892,7 +2961,7 @@ svg  {
     align-items:flex-start
   }
   .analysis-card .section-heading h3  {
-    font-size:12px;
+    font-size:0.75rem;
     max-width:65%
   }
   .import-layout  {
@@ -2923,7 +2992,7 @@ svg  {
     padding:17px
   }
   .stat-top  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .hero  {
     padding-left:25px
@@ -2934,13 +3003,13 @@ svg  {
     opacity:.9
   }
   .hero h2  {
-    font-size:27px
+    font-size:1.6875rem
   }
   .hero-label  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .hero p  {
-    font-size:10px
+    font-size:0.625rem
   }
   .practice-layout  {
     grid-template-columns:1fr
@@ -2961,7 +3030,7 @@ svg  {
     flex-direction:column
   }
   .page-heading h1  {
-    font-size:24px
+    font-size:1.5rem
   }
   .date-label  {
     display:none
@@ -2972,7 +3041,7 @@ svg  {
     padding:40px 30px
   }
   .auth-intro h1  {
-    font-size:36px
+    font-size:2.25rem
   }
   .auth-card  {
     padding:28px
@@ -3017,7 +3086,7 @@ svg  {
   }
   .breadcrumb  {
     gap:9px;
-    font-size:10px
+    font-size:0.625rem
   }
   .top-actions  {
     gap:9px
@@ -3032,13 +3101,13 @@ svg  {
     margin-bottom:23px
   }
   .page-heading h1  {
-    font-size:25px
+    font-size:1.5625rem
   }
   .page-heading p  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .eyebrow  {
-    font-size:8px;
+    font-size:0.5rem;
     letter-spacing:1.7px
   }
   .hero  {
@@ -3049,17 +3118,17 @@ svg  {
     width:43%
   }
   .hero h2  {
-    font-size:29px
+    font-size:1.8125rem
   }
   .hero-label  {
-    font-size:10px
+    font-size:0.625rem
   }
   .hero p  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .page-heading>.secondary  {
     padding:8px 12px;
-    font-size:11px;
+    font-size:0.6875rem;
     min-height:36px
   }
   .stats-grid  {
@@ -3067,10 +3136,10 @@ svg  {
     gap:12px
   }
   .stat-top  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .stat-value  {
-    font-size:28px
+    font-size:1.75rem
   }
   .library-layout  {
     gap:22px
@@ -3092,24 +3161,24 @@ svg  {
     gap:10px
   }
   .question-title  {
-    font-size:13px
+    font-size:0.8125rem
   }
   .row-number  {
     display:none
   }
   .notice-banner  {
     align-items:flex-start;
-    font-size:11px;
+    font-size:0.6875rem;
     gap:8px
   }
   .notice-banner .text-button  {
-    font-size:10px
+    font-size:0.625rem
   }
   .question-tags  {
     gap:7px
   }
   .practice-top  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .quiz-card  {
     padding:25px
@@ -3118,7 +3187,7 @@ svg  {
     padding-top:20px
   }
   .quiz-card h2  {
-    font-size:19px
+    font-size:1.1875rem
   }
   .practice-layout  {
     gap:20px
@@ -3131,7 +3200,7 @@ svg  {
   }
   .import-steps>span  {
     gap:7px;
-    font-size:10px
+    font-size:0.625rem
   }
   .import-steps b  {
     width:23px;
@@ -3153,7 +3222,7 @@ svg  {
     margin-bottom:35px
   }
   .auth-intro h1  {
-    font-size:28px;
+    font-size:1.75rem;
     line-height:1.4;
     margin:12px 0 0
   }
@@ -3167,7 +3236,7 @@ svg  {
     padding:28px
   }
   .auth-card h2  {
-    font-size:23px
+    font-size:1.4375rem
   }
   .auth-card>p  {
     margin-bottom:23px
@@ -3189,7 +3258,7 @@ svg  {
     margin:0 18px
   }
   .page-heading h1  {
-    font-size:23px;
+    font-size:1.4375rem;
     letter-spacing:-.5px
   }
   .page-heading  {
@@ -3197,10 +3266,10 @@ svg  {
   }
   .page-heading>.primary  {
     padding:10px 11px;
-    font-size:10px
+    font-size:0.625rem
   }
   .greeting-dot  {
-    font-size:20px;
+    font-size:1.25rem;
     margin-left:10px
   }
   .hero  {
@@ -3208,7 +3277,7 @@ svg  {
     padding:24px 20px
   }
   .hero h2  {
-    font-size:27px;
+    font-size:1.6875rem;
     line-height:1.65;
     margin-top:16px
   }
@@ -3252,16 +3321,16 @@ svg  {
     width:18px
   }
   .hero-label  {
-    font-size:8px
+    font-size:0.5rem
   }
   .hero p  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .hero-bottom  {
     margin-top:20px
   }
   .hero-bottom .primary  {
-    font-size:10px;
+    font-size:0.625rem;
     padding:9px 13px;
     min-height:36px
   }
@@ -3275,11 +3344,11 @@ svg  {
   }
   .art-spark  {
     left:3%;
-    font-size:16px
+    font-size:1rem
   }
   .art-spark-small  {
     left:73%;
-    font-size:22px
+    font-size:1.375rem
   }
   .stats-grid  {
     gap:10px
@@ -3296,14 +3365,14 @@ svg  {
     width:16px
   }
   .stat-top  {
-    font-size:10px
+    font-size:0.625rem
   }
   .stat-value  {
-    font-size:27px;
+    font-size:1.6875rem;
     margin-top:12px
   }
   .stat-card p  {
-    font-size:8px
+    font-size:0.5rem
   }
   .bank-grid  {
     grid-template-columns:1fr
@@ -3312,22 +3381,22 @@ svg  {
     padding:22px 23px 0
   }
   .bank-title  {
-    font-size:16px
+    font-size:1rem
   }
   .bank-card>p  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .bank-meta  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .bank-top  {
     margin-bottom:13px
   }
   .bank-progress-label  {
-    font-size:10px
+    font-size:0.625rem
   }
   .bank-practice  {
-    font-size:11px;
+    font-size:0.6875rem;
     height:46px
   }
   .new-bank-card  {
@@ -3346,14 +3415,14 @@ svg  {
     padding:15px
   }
   .weekly-card h3,.insight-card h3  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .weekly-number  {
-    font-size:24px;
+    font-size:1.5rem;
     gap:6px
   }
   .weekly-number small  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .weekly-number svg  {
     width:16px
@@ -3368,25 +3437,25 @@ svg  {
     width:10px
   }
   .weekly-foot  {
-    font-size:8px;
+    font-size:0.5rem;
     gap:5px;
     line-height:1.5
   }
   .insight-card blockquote  {
-    font-size:17px
+    font-size:1.0625rem
   }
   .insight-card p  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .insight-card p br  {
     display:none
   }
   .page-footer  {
-    font-size:8px;
+    font-size:0.5rem;
     letter-spacing:0
   }
   .footer-brand  {
-    font-size:7px
+    font-size:0.4375rem
   }
   .quiz-card  {
     padding:20px 18px
@@ -3395,17 +3464,17 @@ svg  {
     margin-top:23px
   }
   .quiz-card h2  {
-    font-size:17px;
+    font-size:1.0625rem;
     line-height:1.9
   }
   .answer-option  {
     padding:14px 12px;
     gap:10px;
-    font-size:12px
+    font-size:0.75rem
   }
   .quiz-bottom .primary  {
     width:100%;
-    font-size:12px
+    font-size:0.75rem
   }
   .quiz-bottom  {
     margin-top:23px
@@ -3418,7 +3487,7 @@ svg  {
     margin-bottom:5px
   }
   .correct-answer  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .analysis-card  {
     padding:20px 17px
@@ -3430,18 +3499,18 @@ svg  {
   }
   .analysis-card .section-heading h3  {
     max-width:100%;
-    font-size:12px
+    font-size:0.75rem
   }
   .analysis-card .section-heading>.text-button  {
     margin-left:37px
   }
   .analysis-placeholder  {
     align-items:flex-start;
-    font-size:11px;
+    font-size:0.6875rem;
     padding-top:10px
   }
   .analysis-placeholder small  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .practice-side  {
     grid-template-columns:1fr
@@ -3453,17 +3522,17 @@ svg  {
     display:none
   }
   .question-tags  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .quiz-toolbar .tag  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .match-column button  {
-    font-size:10px;
+    font-size:0.625rem;
     padding:7px 9px
   }
   .order-item strong  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .order-item  {
     gap:7px;
@@ -3473,17 +3542,17 @@ svg  {
     width:28px
   }
   .order-index  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .complete-card  {
     padding:45px 20px
   }
   .complete-card h1  {
-    font-size:21px;
+    font-size:1.3125rem;
     line-height:1.8
   }
   .complete-card p  {
-    font-size:11px;
+    font-size:0.6875rem;
     line-height:1.9
   }
   .filter-bar  {
@@ -3493,7 +3562,7 @@ svg  {
     gap:3px
   }
   .pills button  {
-    font-size:10px;
+    font-size:0.625rem;
     padding:8px 9px
   }
   .search  {
@@ -3520,7 +3589,7 @@ svg  {
     margin:30px 0 26px
   }
   .import-steps>span  {
-    font-size:9px;
+    font-size:0.5625rem;
     gap:6px
   }
   .import-card  {
@@ -3530,10 +3599,10 @@ svg  {
     padding:28px 14px
   }
   .drop-zone h2  {
-    font-size:17px
+    font-size:1.0625rem
   }
   .drop-zone>small  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .import-actions  {
     flex-wrap:wrap;
@@ -3541,10 +3610,10 @@ svg  {
   }
   .import-actions>span  {
     max-width:100%;
-    font-size:9px
+    font-size:0.5625rem
   }
   .import-actions>.secondary  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .form-grid  {
     grid-template-columns:1fr;
@@ -3555,7 +3624,7 @@ svg  {
     flex-direction:column
   }
   .import-card .section-heading h2  {
-    font-size:16px;
+    font-size:1rem;
     line-height:1.7
   }
   .import-preview summary  {
@@ -3563,25 +3632,25 @@ svg  {
     gap:9px
   }
   .import-preview summary strong  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .preview-question  {
     padding:3px 12px 15px
   }
   .import-preview .tag  {
-    font-size:8px
+    font-size:0.5rem
   }
   .settings-card  {
     padding:23px 18px
   }
   .settings-card h2  {
-    font-size:15px
+    font-size:0.9375rem
   }
   .theme-choices  {
     gap:10px
   }
   .theme-choices>button>span  {
-    font-size:9px;
+    font-size:0.5625rem;
     gap:4px
   }
   .theme-choices>button>span svg  {
@@ -3595,26 +3664,26 @@ svg  {
   }
   .setting-row select  {
     width:133px;
-    font-size:10px
+    font-size:0.625rem
   }
   .setting-row p  {
-    font-size:9px;
+    font-size:0.5625rem;
     max-width:175px
   }
   .setting-row strong  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .settings-card .form-grid  {
     grid-template-columns:1fr 1fr;
     gap:12px
   }
   .ai-actions>.primary,.ai-actions>.secondary  {
-    font-size:11px;
+    font-size:0.6875rem;
     padding:10px 13px
   }
   .toast  {
     bottom:20px;
-    font-size:12px;
+    font-size:0.75rem;
     padding:13px;
     max-width:93vw
   }
@@ -3622,11 +3691,11 @@ svg  {
     padding:22px
   }
   .modal .section-heading h2  {
-    font-size:17px
+    font-size:1.0625rem
   }
   .json-editor  {
     min-height:300px;
-    font-size:10px
+    font-size:0.625rem
   }
   .boolean-options  {
     grid-template-columns:1fr
@@ -3705,7 +3774,7 @@ svg  {
 }
 
 .brand strong  {
-  font-size:22px
+  font-size:1.375rem
 }
 
 .workspace-label  {
@@ -3807,11 +3876,11 @@ svg  {
 }
 
 .study-actions h2  {
-  font-size:17px
+  font-size:1.0625rem
 }
 
 .study-actions p  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   margin-top:9px
 }
@@ -3849,7 +3918,7 @@ svg  {
 }
 
 .auth-intro h1  {
-  font-size:26px;
+  font-size:1.625rem;
   margin-top:25px
 }
 
@@ -3871,7 +3940,7 @@ svg  {
 }
 
 .question-pagination>span  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted)
 }
 
@@ -3885,7 +3954,7 @@ svg  {
 }
 
 .submit-row>span:first-child  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted);
   margin-right:auto
 }
@@ -3894,7 +3963,7 @@ svg  {
   display:flex;
   align-items:center;
   gap:6px;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .submitted-status.right  {
@@ -3917,7 +3986,7 @@ svg  {
 .option-key  {
   display:block;
   color:var(--muted);
-  font-size:10px;
+  font-size:0.625rem;
   line-height:1.8;
   margin-top:12px
 }
@@ -3947,7 +4016,7 @@ svg  {
 }
 
 .quiz-setup h2  {
-  font-size:21px;
+  font-size:1.3125rem;
   margin-bottom:12px
 }
 
@@ -3978,7 +4047,7 @@ svg  {
   border:1px solid var(--line);
   background:var(--input);
   padding:9px 14px;
-  font-size:12px;
+  font-size:0.75rem;
   border-radius:9px
 }
 
@@ -4063,10 +4132,10 @@ svg  {
     justify-content:flex-end
   }
   .page-heading h1  {
-    font-size:24px
+    font-size:1.5rem
   }
   .page-heading>.heading-actions .primary,.page-heading>.heading-actions .secondary  {
-    font-size:11px;
+    font-size:0.6875rem;
     padding:10px 11px
   }
   .quiz-setup  {
@@ -4113,7 +4182,7 @@ svg  {
     padding:10px 13px
   }
   .question-pagination>span  {
-    font-size:10px
+    font-size:0.625rem
   }
   .submit-row  {
     gap:10px
@@ -4123,20 +4192,20 @@ svg  {
     order:3
   }
   .submit-row>.secondary  {
-    font-size:10px
+    font-size:0.625rem
   }
   .submit-row>span:first-child  {
-    font-size:9px
+    font-size:0.5625rem
   }
   .quiz-setup  {
     padding:23px 20px
   }
   .quiz-setup h2  {
-    font-size:19px
+    font-size:1.1875rem
   }
   .preset-counts button  {
     padding:8px 11px;
-    font-size:11px
+    font-size:0.6875rem
   }
   .quiz-setup .setting-row p  {
     max-width:245px
@@ -4167,7 +4236,7 @@ svg  {
   align-items:center;
   gap:6px;
   color:var(--muted);
-  font-size:12px;
+  font-size:0.75rem;
   min-height:46px
 }
 
@@ -4192,7 +4261,7 @@ svg  {
   align-items:center;
   gap:12px;
   white-space:nowrap;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .manager-type select  {
@@ -4238,7 +4307,7 @@ svg  {
 }
 
 .question-detail h2  {
-  font-size:21px;
+  font-size:1.3125rem;
   line-height:1.8;
   white-space:pre-wrap;
   overflow-wrap:anywhere;
@@ -4246,12 +4315,12 @@ svg  {
 }
 
 .question-detail h3,.editor-section h3  {
-  font-size:14px;
+  font-size:0.875rem;
   margin:22px 0 12px
 }
 
 .question-detail p  {
-  font-size:14px;
+  font-size:0.875rem;
   line-height:1.9;
   white-space:pre-wrap;
   overflow-wrap:anywhere
@@ -4296,7 +4365,7 @@ svg  {
 }
 
 .question-editor label  {
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .question-editor textarea  {
@@ -4305,7 +4374,7 @@ svg  {
 }
 
 .question-editor input,.question-editor select,.question-editor textarea  {
-  font-size:14px
+  font-size:0.875rem
 }
 
 .editor-section  {
@@ -4317,11 +4386,11 @@ svg  {
 }
 
 .editor-section h2  {
-  font-size:16px
+  font-size:1rem
 }
 
 .editor-section>p  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   line-height:1.8;
   margin:10px 0 18px
@@ -4365,7 +4434,7 @@ svg  {
 
 .blank-number  {
   white-space:nowrap;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .editor-order  {
@@ -4385,14 +4454,14 @@ svg  {
 .editor-order li:before  {
   content:counter(answer-step) '.';
   color:var(--muted);
-  font-size:12px
+  font-size:0.75rem
 }
 
 .editor-order li>span  {
   flex:1;
   min-width:0;
   overflow-wrap:anywhere;
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.6
 }
 
@@ -4408,7 +4477,7 @@ svg  {
   flex:1;
   min-width:0;
   overflow-wrap:anywhere;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .match-answer-row select  {
@@ -4429,7 +4498,7 @@ svg  {
   color:var(--red);
   padding:14px;
   border-radius:10px;
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.7;
   margin-top:18px
 }
@@ -4465,7 +4534,7 @@ svg  {
     height:40px
   }
   .question-detail h2  {
-    font-size:18px
+    font-size:1.125rem
   }
   .managed-question  {
     flex-wrap:wrap
@@ -4483,7 +4552,7 @@ svg  {
     gap:8px
   }
   .question-editor input,.question-editor textarea,.question-editor select  {
-    font-size:16px
+    font-size:1rem
   }
   .detail-match  {
     gap:15px
@@ -4496,10 +4565,10 @@ svg  {
     flex:1
   }
   .question-detail p  {
-    font-size:13px
+    font-size:0.8125rem
   }
   .manager-pagination>span  {
-    font-size:11px
+    font-size:0.6875rem
   }
 }
 
@@ -4511,11 +4580,11 @@ svg  {
   justify-content:space-between;
   gap:6px;
   margin:18px 0 12px;
-  font-size:11px
+  font-size:0.6875rem
 }
 
 .practice-totals>span  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
@@ -4538,18 +4607,18 @@ svg  {
   display:flex;
   align-items:center;
   gap:4px;
-  font-size:10px;
+  font-size:0.625rem;
   flex-wrap:wrap
 }
 
 .practice-score-grid strong  {
-  font-size:25px;
+  font-size:1.5625rem;
   line-height:1.1;
   font-variant-numeric:tabular-nums
 }
 
 .practice-score-grid strong small  {
-  font-size:10px;
+  font-size:0.625rem;
   font-weight:500;
   margin-left:4px
 }
@@ -4571,7 +4640,7 @@ svg  {
 }
 
 .practice-navigation .practice-rate-note  {
-  font-size:9px;
+  font-size:0.5625rem;
   margin:10px 0 14px;
   line-height:1.6
 }
@@ -4720,7 +4789,7 @@ svg  {
 .ai-chat-scope  {
   margin:0;
   color:var(--muted);
-  font-size:12.5px;
+  font-size:0.78125rem;
   line-height:1.6
 }
 
@@ -4743,7 +4812,7 @@ svg  {
   align-items:center;
   gap:8px;
   color:var(--muted);
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.7
 }
 
@@ -4759,7 +4828,7 @@ svg  {
   min-width:0;
   white-space:pre-wrap;
   word-break:break-word;
-  font-size:13.5px;
+  font-size:0.84375rem;
   line-height:1.75
 }
 
@@ -4778,7 +4847,7 @@ svg  {
   flex:none;
   min-width:30px;
   padding:2px 7px;
-  font-size:11.5px;
+  font-size:0.71875rem;
   text-align:center;
   border-radius:8px;
   background:var(--accent-soft);
@@ -4804,7 +4873,7 @@ svg  {
   max-height:160px;
   padding:11px 13px;
   font:inherit;
-  font-size:13.5px;
+  font-size:0.84375rem;
   color:var(--text);
   background:var(--input);
   border:1px solid var(--line);
@@ -4860,13 +4929,13 @@ svg  {
 
 .analysis-trigger-text small  {
   color:var(--muted);
-  font-size:12.5px
+  font-size:0.78125rem
 }
 
 .setting-hint  {
   margin:0 0 12px;
   color:var(--muted);
-  font-size:13.5px;
+  font-size:0.84375rem;
   line-height:1.65
 }
 
@@ -4884,7 +4953,7 @@ svg  {
 }
 
 .practice-sheet-header h2  {
-  font-size:17px
+  font-size:1.0625rem
 }
 
 .practice-sheet-header .icon-button  {
@@ -4918,19 +4987,19 @@ svg  {
 
 .practice-sheet .practice-totals  {
   margin-top:0;
-  font-size:14px
+  font-size:0.875rem
 }
 
 .practice-sheet .practice-totals>span,.practice-sheet .practice-score-grid span  {
-  font-size:12px
+  font-size:0.75rem
 }
 
 .practice-sheet .practice-score-grid strong  {
-  font-size:28px
+  font-size:1.75rem
 }
 
 .practice-sheet .practice-rate-note  {
-  font-size:11px;
+  font-size:0.6875rem;
   margin:10px 0
 }
 
@@ -4943,11 +5012,11 @@ svg  {
 
 .practice-sheet .question-dots button  {
   min-height:44px;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .practice-sheet .dot-legend  {
-  font-size:11px;
+  font-size:0.6875rem;
   margin-top:12px;
   padding-top:12px
 }
@@ -4959,11 +5028,11 @@ svg  {
 }
 
 .practice-sheet .practice-settings h3  {
-  font-size:14px
+  font-size:0.875rem
 }
 
 .practice-sheet .practice-settings p  {
-  font-size:12px;
+  font-size:0.75rem;
   margin:8px 0 0
 }
 
@@ -4981,11 +5050,11 @@ svg  {
 .practice-sheet .analysis-card .section-heading>.text-button  {
   margin:0;
   min-height:44px;
-  font-size:14px
+  font-size:0.875rem
 }
 
 .practice-sheet .ai-explanation p,.practice-sheet .reference-explanation p  {
-  font-size:15px;
+  font-size:0.9375rem;
   line-height:1.7
 }
 
@@ -5019,10 +5088,10 @@ svg  {
     min-width:54px;
     min-height:44px;
     gap:0;
-    font-size:13px
+    font-size:0.8125rem
   }
   .practice-bank-name  {
-    font-size:13px;
+    font-size:0.8125rem;
     text-align:center;
     overflow:hidden;
     white-space:nowrap;
@@ -5037,13 +5106,13 @@ svg  {
     min-height:44px;
     padding:0 8px;
     border-radius:12px;
-    font-size:14px;
+    font-size:0.875rem;
     font-weight:600;
     color:var(--accent);
     font-variant-numeric:tabular-nums
   }
   .mobile-progress-trigger small  {
-    font-size:12px;
+    font-size:0.75rem;
     color:var(--muted);
     font-weight:400
   }
@@ -5074,20 +5143,20 @@ svg  {
     display:none
   }
   .is-practicing .quiz-toolbar .tag  {
-    font-size:11px
+    font-size:0.6875rem
   }
   .is-practicing .question-index  {
     display:none
   }
   .is-practicing .quiz-card h2  {
-    font-size:18px;
+    font-size:1.125rem;
     line-height:1.55;
     font-weight:600;
     margin:0 0 12px;
     letter-spacing:0
   }
   .is-practicing .quiz-instruction  {
-    font-size:12px;
+    font-size:0.75rem;
     line-height:1.5;
     margin:-6px 0 12px
   }
@@ -5101,7 +5170,7 @@ svg  {
     min-height:48px;
     padding:10px 12px;
     gap:10px;
-    font-size:16px;
+    font-size:1rem;
     line-height:1.5;
     border-radius:12px;
     overflow-wrap:anywhere
@@ -5109,7 +5178,7 @@ svg  {
   .is-practicing .option-letter  {
     width:26px;
     height:26px;
-    font-size:12px
+    font-size:0.75rem
   }
   .is-practicing .answer-option.muted  {
     opacity:.7
@@ -5118,7 +5187,7 @@ svg  {
     gap:12px
   }
   .is-practicing .blank-fields input  {
-    font-size:16px;
+    font-size:1rem;
     min-height:48px;
     scroll-margin-bottom:110px
   }
@@ -5126,19 +5195,19 @@ svg  {
     min-height:52px;
     gap:8px;
     padding:8px;
-    font-size:14px
+    font-size:0.875rem
   }
   .is-practicing .order-item .icon-button  {
     width:44px;
     height:44px
   }
   .is-practicing .order-item strong  {
-    font-size:15px;
+    font-size:0.9375rem;
     line-height:1.45;
     overflow-wrap:anywhere
   }
   .is-practicing .matching button  {
-    font-size:14px
+    font-size:0.875rem
   }
   .mobile-feedback  {
     margin-top:8px;
@@ -5150,11 +5219,11 @@ svg  {
     align-items:center;
     gap:6px;
     flex-wrap:wrap;
-    font-size:13px;
+    font-size:0.8125rem;
     min-height:36px
   }
   .mobile-feedback-line strong  {
-    font-size:13px;
+    font-size:0.8125rem;
     font-weight:600
   }
   .mobile-feedback-line.right  {
@@ -5165,17 +5234,17 @@ svg  {
   }
   .mobile-feedback-line>span  {
     color:var(--text);
-    font-size:13px;
+    font-size:0.8125rem;
     margin-left:4px
   }
   .mobile-feedback-line>.text-button  {
     margin-left:auto;
     min-height:44px;
     padding:0 6px;
-    font-size:12px
+    font-size:0.75rem
   }
   .mobile-correct-answer  {
-    font-size:13px;
+    font-size:0.8125rem;
     line-height:1.65;
     color:var(--text)
   }
@@ -5212,7 +5281,7 @@ svg  {
   .mobile-answer-bar .primary,.mobile-answer-bar .secondary  {
     min-height:46px;
     padding:10px 7px;
-    font-size:14px;
+    font-size:0.875rem;
     gap:3px;
     border-radius:20px
   }
@@ -5234,7 +5303,7 @@ svg  {
     justify-content:center;
     gap:6px;
     color:var(--muted);
-    font-size:13px
+    font-size:0.8125rem
   }
   .is-practicing .complete-card,.is-practicing .empty  {
     margin-top:32px
@@ -5248,12 +5317,12 @@ svg  {
 
 .subjective-answer textarea  {
   min-height:150px;
-  font-size:16px;
+  font-size:1rem;
   line-height:1.8
 }
 
 .subjective-answer>label  {
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.8
 }
 
@@ -5270,11 +5339,11 @@ svg  {
 
 .self-assessment-result  {
   color:var(--accent);
-  font-size:14px
+  font-size:0.875rem
 }
 
 .reference-explanation h3  {
-  font-size:14px;
+  font-size:0.875rem;
   margin:18px 0 12px
 }
 
@@ -5296,7 +5365,7 @@ svg  {
 }
 
 .reference-figure figcaption  {
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--muted);
   margin-top:8px
 }
@@ -5307,7 +5376,7 @@ svg  {
 
 .reference-zoom  {
   margin-top:10px;
-  font-size:12px;
+  font-size:0.75rem;
   color:var(--accent)
 }
 
@@ -5350,7 +5419,7 @@ svg  {
 }
 
 .practice-mode-buttons button  {
-  font-size:13px;
+  font-size:0.8125rem;
   padding:9px 14px;
   border-radius:8px;
   color:var(--muted)
@@ -5362,7 +5431,7 @@ svg  {
 }
 
 .practice-mode-bar>p  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   line-height:1.7
 }
@@ -5372,7 +5441,7 @@ svg  {
 }
 
 .study-answer>h3  {
-  font-size:15px;
+  font-size:0.9375rem;
   margin-bottom:15px
 }
 
@@ -5389,7 +5458,7 @@ svg  {
   padding:14px;
   border:1px solid var(--line);
   border-radius:10px;
-  font-size:14px;
+  font-size:0.875rem;
   line-height:1.8
 }
 
@@ -5400,7 +5469,7 @@ svg  {
 }
 
 .study-option strong  {
-  font-size:12px;
+  font-size:0.75rem;
   display:flex;
   align-items:center;
   gap:4px;
@@ -5411,13 +5480,13 @@ svg  {
   padding:16px 16px 16px 36px;
   background:var(--accent-soft);
   border-radius:10px;
-  font-size:14px;
+  font-size:0.875rem;
   line-height:2;
   overflow-wrap:anywhere
 }
 
 .study-option-key,.study-answer-error  {
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.8;
   color:var(--muted);
   margin-top:18px
@@ -5456,7 +5525,7 @@ svg  {
 }
 
 .question-group-heading h4  {
-  font-size:14px;
+  font-size:0.875rem;
   line-height:1.5;
   margin:0;
   font-weight:650;
@@ -5464,7 +5533,7 @@ svg  {
 }
 
 .question-group-heading small  {
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--muted)
 }
 
@@ -5478,7 +5547,7 @@ svg  {
 
 .question-type-group .question-dots button  {
   border-radius:5px;
-  font-size:11px;
+  font-size:0.6875rem;
   min-width:0;
   padding:0;
   display:grid;
@@ -5503,7 +5572,7 @@ svg  {
     min-height:42px
   }
   .practice-mode-bar>p  {
-    font-size:11px;
+    font-size:0.6875rem;
     margin:0
   }
   .question-type-groups  {
@@ -5515,17 +5584,17 @@ svg  {
     gap:8px
   }
   .question-group-heading h4  {
-    font-size:16px
+    font-size:1rem
   }
   .question-type-group .question-dots button  {
-    font-size:15px
+    font-size:0.9375rem
   }
   .study-option  {
-    font-size:14px;
+    font-size:0.875rem;
     padding:12px
   }
   .study-answer-list  {
-    font-size:14px
+    font-size:0.875rem
   }
 }
 
@@ -5551,7 +5620,7 @@ svg  {
   padding:9px 4px;
   border:1px solid;
   border-radius:10px;
-  font-size:11px;
+  font-size:0.6875rem;
   font-weight:600;
   white-space:nowrap;
   transition:filter .15s,box-shadow .15s
@@ -5623,7 +5692,7 @@ svg  {
   text-overflow:ellipsis;
   white-space:nowrap;
   text-align:center;
-  font-size:13px;
+  font-size:0.8125rem;
   color:var(--text)
 }
 
@@ -5635,7 +5704,7 @@ svg  {
 }
 
 .practice-position  {
-  font-size:14px;
+  font-size:0.875rem;
   font-variant-numeric:tabular-nums;
   white-space:nowrap
 }
@@ -5643,7 +5712,7 @@ svg  {
 .practice-settings-trigger  {
   min-height:40px;
   padding:8px 12px;
-  font-size:12px;
+  font-size:0.75rem;
   border-radius:10px
 }
 
@@ -5652,7 +5721,7 @@ svg  {
 }
 
 .practice-preferences h3  {
-  font-size:14px;
+  font-size:0.875rem;
   margin-bottom:14px
 }
 
@@ -5685,11 +5754,11 @@ svg  {
 }
 
 .practice-preferences .setting-row strong  {
-  font-size:14px
+  font-size:0.875rem
 }
 
 .practice-preferences .setting-row p  {
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.8;
   margin:5px 0 0;
   color:var(--muted)
@@ -5704,7 +5773,7 @@ svg  {
 }
 
 .preference-save-status  {
-  font-size:11px;
+  font-size:0.6875rem;
   color:var(--muted);
   line-height:1.8;
   margin:16px 0 4px;
@@ -5724,7 +5793,7 @@ svg  {
   padding:5px 7px;
   border:1px solid var(--line);
   border-radius:7px;
-  font-size:10px;
+  font-size:0.625rem;
   color:var(--accent-dark);
   background:var(--accent-soft);
   min-height:28px
@@ -5740,7 +5809,7 @@ svg  {
 }
 
 .restart-type-preference>p  {
-  font-size:12px;
+  font-size:0.75rem;
   line-height:1.8;
   color:var(--muted);
   margin-bottom:12px
@@ -5755,13 +5824,13 @@ svg  {
 .restart-type-controls select  {
   min-width:0;
   flex:1;
-  font-size:13px
+  font-size:0.8125rem
 }
 
 .restart-type-controls button  {
   flex-shrink:0;
   min-height:42px;
-  font-size:12px
+  font-size:0.75rem
 }
 
 .practice-progress-heading  {
@@ -5826,10 +5895,10 @@ svg  {
   }
   .practice-position  {
     padding:0 7px;
-    font-size:13px
+    font-size:0.8125rem
   }
   .practice-top .practice-bank-name  {
-    font-size:12px
+    font-size:0.75rem
   }
   .is-practicing .practice-layout  {
     padding-top:10px
@@ -5854,7 +5923,7 @@ svg  {
     margin:14px 0 10px
   }
   .practice-sheet .practice-progress-heading h3  {
-    font-size:14px
+    font-size:0.875rem
   }
   .practice-sheet .question-type-group .question-dots  {
     grid-template-columns:repeat(4,minmax(0,1fr))

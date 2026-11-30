@@ -218,7 +218,7 @@ src/HomeDashboard.jsx、Auth、Collection、QuizSetup、ImportPage、SettingsPag
 src/AIChat.jsx       按题库共享上下文的 AI 问答框
 src/useInstallPrompt.js  PWA 安装提示
 src/api.js           统一请求封装（带 CSRF 头）
-src/*.css            样式
+src/*.css            样式（字号一律用 rem，根字号见 html 规则）
 server/app.mjs       中间件链、鉴权、题库与作答接口
 server/practice.mjs、question-management.mjs、ai-grading.mjs  按领域拆分的路由
 server/schema.sql    PostgreSQL 数据表和索引（每次启动幂等重跑）
@@ -306,6 +306,15 @@ Word 参考图必须放在答案区；题干图片暂不支持规则导入。若
 
 新增验证：三种主观题的导入、隐去答案、自评、请求重试、错题生命周期、恢复、参考答案修改后重置掌握状态及权限隔离均有测试。使用软件工程 310 题 Word 实测：单选 70、填空 50、判断 50、名词解释 80、简答 40、画图与应用 20，16 张参考图保留。
 
+
+## 字号
+
+「偏好设置 → 字号」有四档：**跟随系统**、小、大、特大。设置按账号保存，换设备登录后沿用。
+
+- **跟随系统**是默认值，直接采用浏览器的默认字号。桌面版 Chrome / Edge / Firefox 的「字体大小」设置和 Android Chrome 的「文字缩放」都会被继承。iOS Safari 没有提供默认字号设置，那里以手动档位为准。
+- 其余三档是在系统字号基础上的**倍数**（0.875 / 1.125 / 1.25），不会覆盖你在系统里调大的字：系统已经调大过，选「大」会在那个基础上继续放大。
+
+全站字号都用 rem 表示，根字号是唯一的调节点。因此新增样式时**不要写 `font-size: 14px`**，要写 `font-size: 0.875rem`；`font: 12px/1.8 ...` 这种简写同样算，也要用 rem。否则那一处既不跟随系统也不受设置影响。`pnpm test` 里有专门的用例拦截这两种写法。
 
 ## 安装到手机或电脑
 

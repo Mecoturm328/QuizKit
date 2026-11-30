@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), username text UNIQUE NOT NULL, display_name text NOT NULL,
- password_hash text NOT NULL, settings jsonb NOT NULL DEFAULT '{"theme":"system","removeAfter":3,"dailyGoal":20,"showPracticeProgress":true}', created_at timestamptz NOT NULL DEFAULT now()
+ password_hash text NOT NULL, settings jsonb NOT NULL DEFAULT '{"theme":"system","removeAfter":3,"dailyGoal":20,"showPracticeProgress":true,"fontScale":1}', created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY,user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS banks (

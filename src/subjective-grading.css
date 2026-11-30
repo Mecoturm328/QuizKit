@@ -57,7 +57,7 @@
 }
 
 .answer-image-list figcaption  {
-  font-size:12px;
+  font-size:0.75rem;
   padding-top:8px
 }
 
@@ -89,17 +89,17 @@
 }
 
 .ai-grade-heading strong  {
-  font-size:36px;
+  font-size:2.25rem;
   color:var(--accent)
 }
 
 .ai-grade-heading strong small  {
-  font-size:16px;
+  font-size:1rem;
   color:var(--muted)
 }
 
 .ai-grade-heading>b  {
-  font-size:15px
+  font-size:0.9375rem
 }
 
 .ai-grade-result p,.ai-grade-result li  {
@@ -132,12 +132,12 @@
 
 .grading-criteria>li b  {
   white-space:nowrap;
-  font-size:14px
+  font-size:0.875rem
 }
 
 .grading-criteria p  {
   margin:6px 0 0;
-  font-size:14px
+  font-size:0.875rem
 }
 
 .grading-error  {
@@ -149,7 +149,7 @@
 }
 
 .subjective-answer .muted-text  {
-  font-size:13px;
+  font-size:0.8125rem;
   line-height:1.7
 }
 
