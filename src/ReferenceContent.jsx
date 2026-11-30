@@ -1,11 +1,12 @@
 import React from 'react';
+import RichText from './RichText';
 export default function ReferenceContent({
   reference
 }) {
   if (!reference?.explanation && !reference?.referenceImages?.length) return null;
   return <div className="reference-explanation">
   <h3>参考答案与解析</h3>
-  {reference.explanation && <p>{reference.explanation}</p>}
+  {reference.explanation && <RichText text={reference.explanation} />}
   {reference.referenceImages?.map((img, i) => <figure className="reference-figure" key={i}>
     <img src={img.src} alt={img.alt} loading="lazy" />
     <figcaption>{img.alt}</figcaption>

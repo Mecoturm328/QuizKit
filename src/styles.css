@@ -1828,7 +1828,7 @@ svg  {
 
 .question-dots  {
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:8px;
   max-height:340px;
   overflow:auto;
@@ -4832,7 +4832,7 @@ svg  {
   line-height:1.75
 }
 
-.ai-chat-message.assistant p  {
+.ai-chat-message.pending p  {
   display:flex;
   flex-wrap:wrap;
   align-items:center;
@@ -5540,7 +5540,7 @@ svg  {
 .question-type-group .question-dots  {
   max-height:none;
   overflow:visible;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:6px;
   margin:0
 }
@@ -5555,6 +5555,21 @@ svg  {
   line-height:1.2;
   white-space:nowrap;
   font-variant-numeric:tabular-nums
+}
+
+/* 桌面侧栏一行 5 个时格子只剩 27–33px，右下角的 ✓/✗ 会压住题号末位。
+   题号往上让出角标的高度，角标按字号缩放，这样调大字号也不会撞上。
+   手机抽屉仍是 4 列的大格子，不受影响。 */
+@media(min-width:761px)  {
+  .practice-navigation .question-type-group .question-dots button  {
+    padding-bottom:0.4em
+  }
+  .practice-navigation .question-type-group .question-dots button svg  {
+    width:0.7em;
+    height:0.7em;
+    right:0.15em;
+    bottom:0.15em
+  }
 }
 
 @media(max-width:760px)  {
@@ -5580,7 +5595,7 @@ svg  {
     overflow:visible
   }
   .question-type-group .question-dots  {
-    grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-columns:repeat(5,minmax(0,1fr));
     gap:8px
   }
   .question-group-heading h4  {
@@ -5910,7 +5925,20 @@ svg  {
     display:flex;
     flex-direction:column;
     height:calc(100dvh - 220px);
-    min-height:120px
+    min-height:120px;
+    container-type:inline-size
+  }
+  .practice-sheet .practice-progress-body  {
+    display:flex;
+    flex-direction:column;
+    flex:1;
+    min-height:0
+  }
+  /* 格子区限宽并靠右：收起统计卡片时不让格子随屏宽无限变大。 */
+  .practice-sheet .practice-progress-body>.question-type-groups  {
+    width:100%;
+    max-width:22rem;
+    margin-left:auto
   }
   .practice-sheet .question-type-groups  {
     flex:1;
@@ -5926,7 +5954,7 @@ svg  {
     font-size:0.875rem
   }
   .practice-sheet .question-type-group .question-dots  {
-    grid-template-columns:repeat(4,minmax(0,1fr))
+    grid-template-columns:repeat(5,minmax(0,1fr))
   }
 }
 
@@ -5958,4 +5986,114 @@ svg  {
   display:none;
   width:0;
   height:0
+}
+
+/* 进度面板主体。桌面侧栏里它不生成盒子（display:contents），格子区仍是侧栏的
+   直接弹性项，practice-sidebar.css 的布局照旧；统计卡片只在手机答题卡里出现。 */
+.practice-progress-body  {
+  display:contents
+}
+
+.practice-stat-cards  {
+  display:none
+}
+
+/* 手机答题卡够宽时分左右两栏：左边大号统计卡片，右边一行 5 个的题号格子。
+   用容器查询按答题卡的实际宽度判断，阈值写成 rem，调大字号时会更早收起卡片；
+   太窄时卡片不显示，格子占满整行。 */
+@container (min-width:24rem)  {
+  .practice-sheet .practice-progress-body  {
+    display:grid;
+    grid-template-columns:minmax(7.5rem,1fr) minmax(0,18.25rem);
+    grid-template-rows:minmax(0,1fr);
+    gap:1rem
+  }
+  .practice-sheet .practice-stat-cards  {
+    display:grid;
+    /* 四张卡片最多排两列，免得宽屏上排成 3+1。 */
+    grid-template-columns:repeat(auto-fill,minmax(max(7rem,calc((100% - 0.625rem) / 2)),1fr));
+    align-content:start;
+    align-self:start;
+    gap:0.625rem;
+    max-height:100%;
+    min-height:0;
+    margin:0;
+    overflow:auto
+  }
+}
+
+.practice-stat  {
+  --tone:var(--muted);
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  padding:0.875rem 1rem;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--input)
+}
+
+.practice-stat[data-tone=right]  {
+  --tone:var(--accent);
+  background:var(--accent-soft)
+}
+
+.practice-stat[data-tone=wrong]  {
+  --tone:var(--red);
+  background:var(--red-bg)
+}
+
+/* 背景纹路：细斜线从右向左渐隐，右上角一团同色淡光。只铺在数字右侧，
+   颜色取卡片的色调，暗色主题下跟着变浅。 */
+.practice-stat::before  {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:radial-gradient(circle at 100% 0,color-mix(in srgb,var(--tone) 22%,transparent),transparent 55%),repeating-linear-gradient(135deg,color-mix(in srgb,var(--tone) 16%,transparent) 0 1px,transparent 1px 7px);
+  -webkit-mask-image:linear-gradient(90deg,transparent 20%,#000 90%);
+  mask-image:linear-gradient(90deg,transparent 20%,#000 90%);
+  pointer-events:none
+}
+
+.practice-stat dt  {
+  margin:0 0 0.25rem;
+  font-size:0.75rem;
+  color:var(--muted)
+}
+
+.practice-stat dd  {
+  margin:0;
+  font-size:1.75rem;
+  line-height:1.15;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap
+}
+
+.practice-stat[data-tone=right] dd  {
+  color:var(--accent)
+}
+
+.practice-stat[data-tone=wrong] dd  {
+  color:var(--red)
+}
+
+.practice-stat dd small  {
+  margin-left:0.25rem;
+  font-size:0.8125rem;
+  font-weight:500;
+  color:var(--muted)
+}
+
+/* 桌面侧栏的进度面板也是查询容器。阈值写成 rem，所以只在窄侧栏（761–1000px
+   时 220px）配特大字号时触发：那时三位数题号比格子还宽，退回一行 4 个。 */
+.practice-viewport-sidebar>.practice-navigation  {
+  container-type:inline-size
+}
+
+@container (max-width:9.5rem)  {
+  .practice-viewport-sidebar .question-type-group .question-dots  {
+    grid-template-columns:repeat(4,minmax(0,1fr))
+  }
 }

@@ -6,6 +6,7 @@ import PracticeSheet from './PracticeSheet';
 import PracticeSidebar from './PracticeSidebar';
 import QuestionProgress from './QuestionProgress';
 import QuestionPrompt from './QuestionPrompt';
+import RichText from './RichText';
 import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
@@ -483,7 +484,7 @@ export default function Practice({
     <button className="text-button" disabled={!result || aiBusy} onClick={analyze}>{aiBusy ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />} {aiBusy ? '正在生成…' : analysis ? '重新生成解析' : '生成解析'}</button>
   </div>{(result || reference) && <ReferenceContent reference={result || reference} />} {aiBusy ? <Spinner text="正在生成题目分析、解题思路和易错点…" /> : analysis ? <><div className="ai-explanation">
     <span className="label-text"><Sparkles size={14} />AI 解析</span>
-    <p>{analysis.text}</p>
+    <RichText source="ai" text={analysis.text} />
     <small>由 {analysis.model} 生成 · {analysis.usage?.total_tokens ?? '—'} tokens · AI 内容供学习参考，请结合教材核实</small>
   </div>{config.shuffleOptions && ['single', 'multiple', 'boolean'].includes(q.type) && <small className="option-key">解析中的字母沿用原题；当前选项对照：{q.options.map(o => `${q.optionLabels[o.id]}（原 ${o.id}）`).join('、')}</small>}</> : <div className="analysis-placeholder">
     <BrainCircuit size={24} />
@@ -502,10 +503,30 @@ export default function Practice({
     <strong>共 {summary.total} 题</strong>
     <span>已答 {summary.answered} · 未答 {summary.unanswered}</span>
   </div>
-  <QuestionProgress questions={questions} records={records.current} index={index} busy={busy || aiBusy} onRestartType={restartTypePractice} scrollPositionRef={progressScroll} onNavigate={i => {
-      setIndex(i);
-      setMobilePanel(null);
-    }} />
+  <div className="practice-progress-body">
+    <dl className="practice-stat-cards" aria-label="本轮统计">
+      <div className="practice-stat" data-tone="right">
+        <dt>正确率</dt>
+        <dd>{summary.correctRate == null ? '—' : summary.correctRate + '%'}</dd>
+      </div>
+      <div className="practice-stat" data-tone="wrong">
+        <dt>错误率</dt>
+        <dd>{summary.wrongRate == null ? '—' : summary.wrongRate + '%'}</dd>
+      </div>
+      <div className="practice-stat" data-tone="right">
+        <dt>答对</dt>
+        <dd>{summary.correct}<small>题</small></dd>
+      </div>
+      <div className="practice-stat" data-tone="wrong">
+        <dt>答错</dt>
+        <dd>{summary.wrong}<small>题</small></dd>
+      </div>
+    </dl>
+    <QuestionProgress questions={questions} records={records.current} index={index} busy={busy || aiBusy} onRestartType={restartTypePractice} scrollPositionRef={progressScroll} onNavigate={i => {
+        setIndex(i);
+        setMobilePanel(null);
+      }} />
+  </div>
   <div className="dot-legend">
     <span><i className="legend-right" />答对</span>
     <span><i className="legend-wrong" />答错</span>

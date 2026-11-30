@@ -1,3 +1,4 @@
+import { mapOutsideFences } from './rich-text.mjs';
 import { z } from 'zod';
 export const subjectiveTypes = ['definition', 'short', 'drawing'];
 export const isSubjective = type => subjectiveTypes.includes(type);
@@ -37,7 +38,13 @@ export const questionSchema = z.object({
     code: 'custom',
     message
   });
-  if ([...q.prompt.matchAll(/【图(\d+)】/g)].some(m => !q.promptImages[Number(m[1]) - 1])) fail('题干中的图片编号没有对应图片，请添加图片或移除该标记');
+  // Only markers in the text count; one inside a code block is code, which is
+  // also how the page renders it (rich-text.mjs, strict as for every bank).
+  const markers = [];
+  mapOutsideFences(q.prompt, text => (markers.push(...text.matchAll(/【图(\d+)】/g)), text), {
+    strict: true
+  });
+  if (markers.some(m => !q.promptImages[Number(m[1]) - 1])) fail('题干中的图片编号没有对应图片，请添加图片或移除该标记');
   const ids = q.options.map(o => o.id);
   if (isSubjective(q.type)) {
     if (q.answer !== null || q.options.length || q.right.length) fail('主观题不设置选项和标准答案字段，请将参考答案填写在解析中');

@@ -51,6 +51,8 @@ pnpm format:check      # 只检查，不改文件
 
 **`server/questions.mjs` 是前后端共用的。** 题型定义、题目 schema、判分规则和 `publicQuestion()`（隐去答案）都在这里，前端通过 `../server/questions.mjs` 直接 import，所以 Dockerfile 的构建阶段单独 `COPY server/questions.mjs`。改这个文件要同时考虑两端；加 Node 专用的依赖会打断前端构建。
 
+**`server/rich-text.mjs` 同样是前后端共用的**，所以 Dockerfile 的构建阶段也单独 `COPY` 它。新增被 `src/` 引用的 `server/` 文件时要同步加 COPY——本机没有 Docker 测不出来，`tests/rich-text.test.mjs` 里有一条守卫会顺着 import 找出所有被前端用到的 `server/` 模块并逐个核对 Dockerfile。
+
 **迁移就是重跑 `server/schema.sql`。** 每次启动都整份执行一遍，所以里面只能写幂等语句（`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`）。没有版本号，也没有回滚。
 
 **不要随便加依赖。** Dockerfile 用 `pnpm install --frozen-lockfile`，package.json 和 pnpm-lock.yaml 不一致会直接让镜像构建失败。加依赖必须同时更新 lockfile。
@@ -78,6 +80,26 @@ pnpm format:check      # 只检查，不改文件
 
 题目改版会 `revision + 1`，作答记录里存当时的 revision，所以恢复练习时能认出"这条作答是旧版的"。
 
+## 更新已部署的实例
+
+`update.py` + `update.config.json`，取代了原来的 `update.sh` 和 `update.ps1`。拷这两个文件到服务器就能跑：有部署就更新，没有就初次部署，跑完脚本把自己和配置放进项目目录。
+
+脚本本身不认识 QuizKit：仓库地址、要检查什么、备份什么、重建哪些服务、初次部署执行什么命令，全在配置里。随包发布的配置里 `source.url` 是空的，所以第一次运行会先进入设置问仓库地址和分支（`--configure` 可随时重设），存完接着执行本次更新——不要为了省事把真实地址写进仓库里的那份配置。没有终端可问时（cron）刻意报错而不是发问，否则会静默挂死。`--dry-run` 在没配置时也刻意拒绝而不是发问——问完就要落盘，那就违背了它「不改动任何文件」的承诺；`--configure --dry-run` 同理直接拒绝。这两条拦截必须排在 `isatty()` 检查之前，否则非终端场景下又会漏过去。
+
+HTTPS 令牌存在 `source.token` 而不是拼进 `url`：`authenticated()` 在克隆前一刻才注入，同时 `runner.hide()` 把它登记为要遮掉的值。这是因为 git 会把地址原样写进自己的报错里，光靠 `redact()` 遮 `url` 挡不住。遮蔽用的是字面值替换而不是正则猜测——猜不中就是泄露。同理，提示输入令牌时不能把旧值当默认值回显出来。已经存过令牌时回车表示保留原值，所以留空不能同时表示「清除」——清除要用一个真实令牌不会长成的答案（`-`），否则提示语就是在许诺做不到的事。仓库地址换到另一台主机（`repository_host()` 比较，含端口、忽略大小写）时旧令牌直接丢掉，否则一路回车就会把一台服务器发的令牌交给另一台。
+
+新版本用 `git clone --depth 1` 取，而不是对接某个 forge 的 API——Gitea、GitLab、GitHub、裸 SSH 远端都一样能用，认证就用服务器已有的 SSH key 或带 token 的地址。URL 里的凭据在所有输出里都会被 `redact()` 遮掉。
+
+**不变量写死在代码里，配置改不动**：不执行 SQL、不动数据库服务、不删卷、不调用 `compose down`、不覆盖 `.env`/`backups/`/本地数据目录、不删除任何一份 `.old` 快照，备份缺失或大小不对就停。
+
+更新时整个项目会先完整复制成同级的 `<名字>.old`；已有的那份改名成 `.old.<时间戳>` 保留而不是删掉。合并是叠加覆盖、从不删文件，和原来手工合并更新包的效果一致。回滚时把 `.old` 叠回去，再把切换前打好标记的旧镜像标记回 compose 用的名字。
+
+进度日志写在部署目录**之外**（`$XDG_STATE_HOME/compose-update/<路径哈希>/`），因为更新会重写部署目录。只有 `complete`、`deployed`、`rolled_back`、`prepared`、`failed_before_stop` 算终态；`fetching`、`recreating`、`rollback_failed` 刻意不是终态。改这个集合前先想清楚：把一个半切换的状态标成终态，等于告诉下一次运行「无需恢复」。
+
+构建失败不重启容器（旧的根本没被碰过），只还原文件；只有真正开始 `compose up` 之后失败才连镜像一起回滚。
+
+`tests/update-tool.test.mjs` 用伪造的 `git` 和 `docker` 驱动整个脚本，所以本机没有 Docker 也能测命令序列、`.old` 快照、保护路径、归位、回滚和各种拒绝条件。改 `update.py` 时它会告诉你有没有破坏这些不变量。
+
 ## 字号
 
 全站 `font-size` 一律用 rem，唯一的根字号在 `src/styles.css` 的 `html` 规则里：`calc(100% * var(--font-scale, 1))`。`100%` 相对浏览器默认字号解析，所以 scale=1 就是「跟随系统」，手动档位是在系统字号之上的倍数而不是替换它——写成固定 px 会把用户的系统设置覆盖掉。
@@ -87,6 +109,29 @@ pnpm format:check      # 只检查，不改文件
 **新增样式不要写 `font-size: Npx`，也不要写 `font: 12px/1.8 ...` 这种简写**——简写同样设定字号，而且更容易漏掉：`.json-editor` 当初就是因为用了简写而没被换算，放大字号时整个 JSON 编辑器纹丝不动。`tests/font-scale.test.mjs` 两种写法都会拦截，并校验每个 rem 值还原后仍是原设计的像素刻度。
 
 跟字号绑在一起的**行高和行距**也要用 rem。连线题是个例子：`.match-column button` 的高度、`.match-column` 的 `gap` 和 `.matching-lines` 的 `height:calc(100% + 0.75rem)` 必须保持 52:12 的比例，因为连线 SVG（`src/Practice.jsx` 的 `matching-lines`）用 `viewBox="0 0 100 n*64"` 加 `preserveAspectRatio="none"` 按这个比例定位端点。只放大文字会让选项文字溢出按钮，只放大按钮会让连线错位。
+
+## 代码框
+
+题干、参考解析、AI 解析、AI 答疑里的 ``` 代码块按 JetBrains 配色高亮。三层：`server/rich-text.mjs` 切出代码块（前后端共用），`src/code-highlight.mjs` 手写词法着色（Docker 用 `--frozen-lockfile`，不能加 highlight.js/Prism），`src/RichText.jsx` 渲染，配色在 `src/code.css`。
+
+**两种严格程度，按文本来源选**，改之前先读 `server/rich-text.mjs` 开头的说明：
+
+- 题库内容（`RichText` 默认、`promptParts`、服务端【图N】校验、删图重编号）用 strict：只认反引号围栏、信息串必须像语言名、必须闭合，**不解析行内反引号**。题库是从 Word 和粘贴文本来的，编程题里成对的反引号本身就是代码（模板字符串、命令替换、MySQL 标识符），当成行内代码会把反引号吞掉、改变题意——这是对抗式审查里唯一判为阻断级的问题。
+- AI 回复（`source="ai"`）按 CommonMark，并解析 `行内代码`；没闭合的围栏延续到末尾，被截断的回复仍显示成代码。
+
+【图N】标记在三处必须用同一套「是否在代码块里」的判定：页面渲染（`promptParts`）、服务端保存校验（`server/questions.mjs`）、删除图片时的重编号（`removePromptImage`，用 `mapOutsideFences` 保证代码逐字节不变）。
+
+`highlight()` 的不变量：**所有 token 拼回来逐字等于输入**，且不把一个代理对拆进两个 token（拆开会在两个 span 里各显示成替换符）。着色可以判断错，代码不能显示错——学生是读着这段代码答题的。`tests/code-highlight.test.mjs` 对每种语言跑三万多条随机输入验证这两点。另外几条硬约束：
+
+- 不能有平方级的正则。`guessLanguage` 的多行正则里行首缩进只能写 `[ \t]*`，不能写 `\s*`（`\s` 吃换行，大量空行时每个行首都要把后面整段重扫一遍，2 万个换行会卡几秒）；猜语言只看前 4000 字符；超过 `LIMIT` 直接不着色，而且要在猜语言之前判断。
+- 插值（JS 模板的 `${…}`、Shell 的 `"$(…)"`）递归着色，`MAX_DEPTH` 限制深度，`findClose` 用显式栈而不是递归，恶意构造的深嵌套不能爆栈。
+- 一个没闭合的字符串只能吞到行尾（多行字符串语法除外）。Shell 的单引号、heredoc 正文、`\'` 都单独处理过：任何一个撇号都不该把后面整段代码染成字符串色。
+
+界面上两点：全站隐藏滚动条的规则（`styles.css` 的 `*:not(.question-type-groups)`）对 `.code-block pre` 例外，长行被截断时要看得出右边还有内容；代码框只有真能横向滚动时才 `tabIndex=0`，`usePracticeNavigation` 也只在这种情况下把左右方向键交给它，否则点一下代码就会让回车提交和方向键切题失灵。
+
+## 练习进度布局
+
+桌面侧栏和手机答题卡共用 `Practice.jsx` 里同一份 `progressPanel`。格子外面包了一层 `.practice-progress-body`，它在桌面上是 `display:contents`——不生成盒子，格子区仍是侧栏 flex 布局的直接子项，`practice-sidebar.css` 照旧生效。手机答题卡里它变成左右两栏（左统计卡片、右格子），是否显示卡片用容器查询按答题卡实际宽度判断，阈值写成 rem 以便跟着字号走。桌面侧栏也是查询容器：窄侧栏配特大字号时三位数题号比格子还宽，退回每行 4 个。`tests/progress-grid.test.mjs` 守着这些规则，尺寸是在浏览器里按多种宽度和三档字号实测定下的。
 
 ## PWA
 

@@ -1,9 +1,14 @@
 QuizKit 覆盖更新包
-版本：2026-11-08 · HTTP 兼容修复与 Word 图文题干（含此前更新）
+版本：V4.2 · update.py、代码框高亮与练习进度（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
-一、怎样覆盖
+更新有两种方式，二选一，不要混用：
+  方式 A（推荐）：用 update.py 从 git 仓库更新，见第二节。不需要这个压缩包。
+  方式 B：手动把这个压缩包合并覆盖进原目录，然后自己执行 docker compose build/up。
+如果已经手动合并过，就不要再运行 update.py —— 它会从仓库重新取一份覆盖掉你合并的内容。
+
+一、方式 B：怎样手动覆盖
 
 1. 找到当前正在使用的 QuizKit 项目目录，即包含现有 compose.yaml、.env、server 等文件的目录。
 2. 将压缩包内的文件解压到这个原目录，合并子目录并覆盖同名文件。
@@ -11,34 +16,100 @@ QuizKit 覆盖更新包
    不要先删除旧目录，也不要把整个原目录替换成一个新文件夹。
 3. 保留原来的 .env、compose.yaml、自定义 Compose 覆盖文件、数据库、数据卷及加密密钥。
    更新包不包含这些文件，因此正常的“合并并覆盖同名文件”不会替换它们。
+4. 注意：包内含一份空白的 update.config.json，手动覆盖会盖掉你已填好的仓库地址
+   （以及令牌，如果用的是令牌方式）。下次运行 update.py 时它会重新问你，照着填即可；
+   不想被覆盖就先把原来那份备份出来，解压后放回去。用方式 A 更新则不受影响，
+   脚本的 protect 列表会保住这个文件。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.1.0-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.2.0-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.1.0-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.2.0-update.zip" -d .
 
-二、Docker 部署：覆盖后更新
+二、Docker 部署：用 update.py 更新
 
-保持原数据库运行，在原项目目录执行下面对应的一条命令：
+更新脚本改成了 update.py，直接从 git 仓库取新版本，不需要你再手动合并覆盖包。
+服务器需要 Python 3.8 以上和 git（Linux/macOS 一般自带）。
+
+原部署里还没有 update.py 时（旧版本用的是 update.sh / update.ps1）：
+这个脚本不要求原部署里已经有它，把两个文件放进原项目目录即可，一次性操作。
+
+仓库是私有的，不能用 raw.githubusercontent.com 直接下载（会返回 404）。最省事的是
+从本机传，服务器上不留令牌：
+  scp update.py update.config.json 服务器:~/QuizKit/
+也可以从这个压缩包里直接取出这两个文件。
+要用令牌下载就得走 API：
+  curl -fsSL -H "Authorization: Bearer 令牌" -H "Accept: application/vnd.github.raw" \
+    "https://api.github.com/repos/组织/仓库/contents/update.py?ref=master" -o update.py
+内网 Gitea：
+  curl -fsSL -H "Authorization: token 令牌" \
+    "https://你的gitea/api/v1/repos/组织/仓库/raw/update.py?ref=master" -o update.py
+
+切过来之后，旧的 update.sh / update.ps1 会被新版本覆盖删除。
+
+首次使用：把 update.py 和 update.config.json 两个文件拷到服务器上，直接运行
+python3 update.py
+配置里还没有仓库地址时，脚本会先问你仓库地址和分支（内网 Gitea、GitLab、GitHub
+或 SSH 远端都可以），存好后接着执行这次更新，不需要先手工编辑 JSON。
+想重新设置：python3 update.py --configure
+配置文件会被写成权限 600。没有终端可问时（cron 等）脚本不会卡在提问上，会直接
+报错并提示用 --configure。
+仓库还没设置时 --dry-run 会直接拒绝，不会先问你再写配置（它承诺不改动任何文件）；
+要先空跑一遍，请先用 --configure 设置好。
+
+私有仓库二选一：
+  · SSH 部署密钥（推荐）：在服务器上生成一把只读部署密钥，公钥加到仓库的
+    Deploy keys，地址填 git@主机:组织/仓库.git。配置里不用存任何密钥。
+  · 访问令牌：地址填 https://主机/组织/仓库.git，脚本接着会问令牌。输入时不回显，
+    令牌单独存在 source.token，不拼进地址，克隆时才注入，且不会出现在任何输出里。
+    代价是令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），并且会
+    短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 密钥没有这两个问题。
+
+令牌填错了：再跑一次 python3 update.py --configure，地址和分支回车跳过，到令牌
+那一问输入正确的即可。已经存过令牌时，那一问回车表示保留原值。
+  · 改用 SSH 部署密钥：在地址那一问填 git@主机:组织/仓库.git，令牌自动去掉。
+  · 仍用 HTTPS 但改成公开仓库或凭据助手：在令牌那一问输入 - 清除。
+  · 地址改到另一台主机时，原来的令牌不会带过去，脚本会提示并重新问。
+拉取失败时报错里也会提示用 --configure 重新设置。也可以直接编辑
+update.config.json 的 source.token。
+
+脚本会把输出里地址上的凭据遮成 ***@主机；拉取失败时会直接提示是分支名错还是
+凭据没配好，不会卡在密码输入上。
+
+之后每次更新，在原项目目录执行：
+python3 update.py
 
 当前 AWS 迁移部署（项目名 quizkitaws）：
-sh ./update.sh quizkitaws
+python3 update.py --project quizkitaws
 
-其他 Linux/macOS 部署：
-sh ./update.sh
+Windows：
+python update.py
 
-Windows PowerShell：
-.\update.ps1
+脚本依次做这些事：
+1. 从仓库克隆新版本到临时目录。
+2. 确认这个 Compose 项目原有的 web、db 服务正在运行。
+3. 备份数据库、AI 加密密钥和部署配置到原目录下的 backups/update-*。
+4. 把整个项目完整复制一份到同级目录的 QuizKit.old，作为旧版本。
+5. 把新版本合并覆盖进原目录；.env、backups/ 和本地数据目录不会被动。
+6. 把脚本和你的配置归位到项目目录。
+7. 只构建并更新 web，等待 web 的健康检查通过。
 
-脚本会先确认这个 Compose 项目原有的 web、db 服务正在运行，再备份数据库、AI 加密密钥和部署配置到原目录下的 backups/update-*，随后只构建并更新 web 网站服务。
-备份或构建失败会停止，不会清空数据库。请保留生成的备份，尤其是 database.dump 和 master.key；备份中包含私密数据，不要公开分享。
+任何一步失败都会停下：备份没过关就不会动文件；切换后启动失败会自动把文件和
+镜像一起回滚到更新前。QuizKit.old 会一直保留，再次更新时旧的那份会改名成
+QuizKit.old.时间戳，脚本不会替你删除，确认不需要了请自行清理。
 
-如果原来用 -p 指定了项目名，继续使用同一个名字：
-sh ./update.sh 原项目名
-.\update.ps1 -ProjectName 原项目名
+还没有部署过的机器：同样只拷这两个文件，运行 python3 update.py，
+脚本会克隆仓库、建出项目目录并执行首次部署（生成随机数据库密码写入 .env）。
 
-若脚本提示找不到原服务，不要在新目录重新初始化。回到原部署目录，确认原 Compose 项目名；若使用自定义 -f 文件或额外参数，请继续按原部署方式操作。
+想先看会做哪些操作而不改动任何东西：
+python3 update.py --dry-run
+
+更新被中断、或想确认上次结果：
+python3 update.py --status
+
+若脚本提示找不到原服务，不要在新目录重新初始化。回到原部署目录，确认原 Compose
+项目名；若使用自定义 -f 文件或额外参数，请继续按原部署方式操作。
 
 自定义部署已完成数据库和加密密钥备份时，可沿用原 Compose 参数，仅更新网站服务：
 docker compose build web
@@ -66,6 +137,15 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 
 五、本次更新
 
+V4.2：
+- 更新脚本改为 update.py + update.config.json，首次运行直接问仓库地址，详见第二节。
+- 题干和解析里用 ``` 包起来的代码显示成代码框，按 JetBrains IDE 的配色着色（亮色
+  IntelliJ Light、暗色 Darcula）。题库里的代码块必须闭合，单独的反引号原样显示。
+  AI 解析和答疑里的代码同样高亮。
+- 电脑右侧练习进度改为每行五个题号。手机答题卡够宽时左边显示正确率、错误率、
+  答对和答错数量卡片，右边是每行五个的题号格子；屏幕太窄时只显示格子。
+
+此前版本：
 - 修复通过 HTTP 公网 IP 访问时 crypto.randomUUID 不可用，导致题库无法加载的问题。兼容处理覆盖普通练习、重新作答、按题型重做及主观题作答，不依赖修改数据库。
 - DOCX 可按固定题目格式一键读取图文混排：题干内图片保留相对文字的位置；答案或解析中的图片归入参考图。上传后核对并确认入库，无需 AI。
 - 新增题目、编辑题目和导入预览支持添加、批量选取、粘贴、替换、删除、调整题干图片顺序和图片说明。每题最多 8 张题干图，可用【图1】等标记调整插入位置；无标记图片放在文字末尾。

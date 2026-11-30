@@ -6,6 +6,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY index.html vite.config.js ./
 COPY src ./src
 COPY server/questions.mjs ./server/questions.mjs
+COPY server/rich-text.mjs ./server/rich-text.mjs
 COPY public ./public
 RUN pnpm build
 RUN pnpm prune --prod --ignore-scripts

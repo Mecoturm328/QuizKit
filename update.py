@@ -1,0 +1,916 @@
+#!/usr/bin/env python3
+"""Deploy or update a Docker Compose project from a git repository. Stdlib only.
+
+Copy this file and its JSON config onto the server — nothing else is needed.
+On a machine with no deployment yet it creates one; on a machine that already
+runs the project it updates it in place. When it finishes, the script and the
+config you ran are placed inside the deployment directory, ready for next time.
+
+The tool itself knows nothing about any particular project: what to clone, what
+must already be running, what to back up, what to rebuild and how to start a
+fresh deployment all come from the config, so the same file can drive another
+deployment by shipping a different config.
+
+What it will never do, whatever the config says:
+  * run SQL, or anything but pg_dump/pg_restore -l against the database
+  * stop, recreate or remove the database service
+  * remove a volume, or run `docker compose down`
+  * overwrite .env, the backups directory or the local data directories
+  * delete the snapshot of a previous version
+  * continue past a backup that is missing, empty or the wrong size
+
+Progress is journalled outside the deployment directory, because an update
+rewrites files inside it: an interrupted run is still recoverable afterwards.
+
+    python3 update.py                 # deploy or update, using update.config.json
+    python3 update.py --dry-run       # show what would happen, change nothing
+    python3 update.py --status        # report how the last run ended
+    python3 update.py --project NAME  # the deployment used `docker compose -p NAME`
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+
+PROTOCOL = 2
+# States a run can legitimately end in. Anything else means it was interrupted
+# and the deployment may be half-switched, so the next run must say so.
+FINAL_STATES = ('complete', 'deployed', 'rolled_back', 'prepared', 'failed_before_stop')
+CONTAINER_ID = re.compile(r'\A[0-9a-fA-F]{12,64}\Z')
+SECRET_MODE = 0o600
+# Never taken from the repository and never overwritten in the deployment.
+ALWAYS_PROTECTED = ('.env', '.git', 'backups', 'node_modules', '.data', '.qa-data')
+
+
+class UpdateError(Exception):
+    """A condition the operator must resolve; printed without a traceback."""
+
+
+def say(message):
+    print(message, flush=True)
+
+
+def warn(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def stamp():
+    return dt.datetime.now().strftime('%Y%m%d-%H%M%S')
+
+
+def redact(url):
+    """Hide credentials embedded in a clone URL before it reaches any output."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return '(地址无法解析)'
+    if '@' in parts.netloc:
+        host = parts.netloc.rsplit('@', 1)[1]
+        return urllib.parse.urlunsplit((parts.scheme, '***@' + host, parts.path, '', ''))
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, '', ''))
+
+
+def state_directory(target):
+    """Journal and lock live outside the deployment, which the update rewrites."""
+    base = os.environ.get('XDG_STATE_HOME') or os.path.join(Path.home(), '.local', 'state')
+    digest = hashlib.sha256(str(target).encode('utf-8')).hexdigest()[:16]
+    return Path(base) / 'compose-update' / digest
+
+
+def write_private_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, SECRET_MODE), 'w', encoding='utf-8') as handle:
+        json.dump(value, handle, ensure_ascii=False, indent=2)
+        handle.write('\n')
+        handle.flush()
+        os.fsync(handle.fileno())
+    temporary.replace(path)
+    # Sync the directory too: without this the rename itself can be lost on
+    # power failure, which is exactly when the journal has to survive.
+    try:
+        descriptor = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        pass
+
+
+def read_journal(path):
+    """A damaged journal must not brick the tool — that is when it is needed."""
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    except (OSError, json.JSONDecodeError) as error:
+        warn(f'无法读取运行记录 {path}（{error}），按“没有记录”处理。')
+        return {}
+
+
+class Lock:
+    """One run per deployment. O_EXCL rather than fcntl so Windows works too."""
+
+    def __init__(self, path):
+        self.path = path
+        self.acquired = False
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(2):
+            try:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+                handle = os.open(self.path, flags, SECRET_MODE)
+                os.write(handle, str(os.getpid()).encode('ascii'))
+                os.close(handle)
+                self.acquired = True
+                return self
+            except FileExistsError:
+                if attempt or not self._stale():
+                    raise UpdateError(f'另一个更新进程正在运行（锁文件 {self.path}）。请等待它结束，或确认该进程已退出后删除该文件。')
+                self.path.unlink(missing_ok=True)
+        raise UpdateError('无法获取更新锁。')
+
+    def _stale(self):
+        try:
+            pid = int(self.path.read_text(encoding='ascii').strip())
+        except (OSError, ValueError):
+            return True
+        if pid == os.getpid():
+            return True
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        except OSError:
+            return True
+        return False
+
+    def __exit__(self, *exception):
+        if self.acquired:
+            self.path.unlink(missing_ok=True)
+        return False
+
+
+class Runner:
+    """Every subprocess goes through here, so --dry-run is honest."""
+
+    def __init__(self, dry_run=False):
+        self.dry_run = dry_run
+        # Exact values to strip from anything printed. A literal replacement of
+        # a value we hold, not a pattern that tries to guess what a secret
+        # looks like — git can echo a URL back in its own error text.
+        self.secrets = set()
+
+    def hide(self, value):
+        if value:
+            self.secrets.add(value)
+
+    def scrub(self, text):
+        for secret in self.secrets:
+            text = text.replace(secret, '***')
+        return text
+
+    @staticmethod
+    def _environment():
+        """Never inherit variables that would retarget another deployment.
+
+        COMPOSE_FILE or COMPOSE_PROJECT_NAME left in the operator's shell would
+        silently point every command at a different project.
+        """
+        environment = dict(os.environ)
+        for name in ('COMPOSE_FILE', 'COMPOSE_PROJECT_NAME', 'COMPOSE_PROFILES', 'COMPOSE_ENV_FILES'):
+            environment.pop(name, None)
+        environment['COMPOSE_ANSI'] = 'never'
+        environment['BUILDKIT_PROGRESS'] = 'plain'
+        # Never let git stop and wait for a password on a server console.
+        environment['GIT_TERMINAL_PROMPT'] = '0'
+        return environment
+
+    def run(self, command, capture=True, mutating=False, cwd=None, check=True, label=None):
+        if mutating and self.dry_run:
+            say('  [dry-run] ' + (label or ' '.join(command)))
+            return ''
+        try:
+            completed = subprocess.run(
+                command, capture_output=capture, check=False, text=True,
+                cwd=str(cwd) if cwd else None, env=self._environment())
+        except FileNotFoundError:
+            raise UpdateError(f'未找到命令 {command[0]}。请先在服务器上安装它。')
+        if check and completed.returncode != 0:
+            detail = self.scrub((completed.stderr or '').strip()) if capture else ''
+            shown = self.scrub(label or ' '.join(command))
+            raise UpdateError(f'命令失败（退出码 {completed.returncode}）：{shown}' + (f'\n{detail}' if detail else ''))
+        return (completed.stdout or '').strip() if capture else ''
+
+
+class Docker(Runner):
+    def __init__(self, project=None, dry_run=False):
+        super().__init__(dry_run=dry_run)
+        self.project = project
+
+    def docker(self, arguments, **options):
+        return self.run(['docker', *arguments], **options)
+
+    def compose(self, arguments, cwd, **options):
+        prefix = ['compose']
+        if self.project:
+            prefix += ['-p', self.project]
+        return self.run(['docker', *prefix, *arguments], cwd=cwd, **options)
+
+
+class Source:
+    """Fetches the new version from a git repository.
+
+    git rather than a forge-specific API: the same code works with Gitea,
+    GitLab, GitHub or a bare SSH remote, and authentication is whatever the
+    server already has (an SSH key, a credential helper, or a token in the URL).
+    The URL is redacted wherever it is printed.
+    """
+
+    def __init__(self, settings, runner):
+        self.settings = settings or {}
+        self.runner = runner
+
+    def authenticated(self, url):
+        """Put the stored token into an https URL at the last moment.
+
+        Keeping it out of `url` means the configured address stays safe to read
+        out loud, and the token is registered with the runner so it cannot
+        reach the terminal even if git quotes the URL back in an error.
+        """
+        token = self.settings.get('token')
+        if not token or not url.startswith('http'):
+            return url
+        parts = urllib.parse.urlsplit(url)
+        if '@' in parts.netloc:
+            return url
+        self.runner.hide(token)
+        return urllib.parse.urlunsplit((parts.scheme, f'{token}@{parts.netloc}', parts.path, '', ''))
+
+    def fetch(self, stage):
+        url = self.settings.get('url')
+        if not url:
+            raise UpdateError('配置里没有填写仓库地址。运行 python3 update.py --configure 设置。')
+        branch = self.settings.get('branch') or 'master'
+        say(f'正在从 {redact(url)} 的 {branch} 分支获取新版本…')
+        url = self.authenticated(url)
+        command = ['git', 'clone', '--depth', '1', '--branch', branch, '--single-branch', url, str(stage)]
+        try:
+            self.runner.run(command, mutating=True, label=f'git clone {redact(url)} ({branch})')
+        except UpdateError as error:
+            # GIT_TERMINAL_PROMPT=0 means a private repository fails here
+            # immediately instead of hanging on a password prompt, so this is
+            # the place to say what the operator actually has to set up.
+            raise UpdateError(
+                f'{error}\n'
+                f'取不到仓库通常是分支名写错，或者凭据不对。重新设置：python3 update.py --configure\n'
+                f'私有仓库二选一：\n'
+                f'  · 在服务器上配好 SSH 部署密钥，地址填 git@主机:组织/仓库.git（推荐，配置里不留任何密钥）\n'
+                f'  · 或填 https 地址，在询问令牌时输入访问令牌；令牌存在 source.token，文件权限 600')
+        if self.runner.dry_run:
+            return {'branch': branch, 'commit': '(dry-run)'}
+        commit = self.runner.run(['git', 'rev-parse', 'HEAD'], cwd=stage)
+        subject = self.runner.run(['git', 'log', '-1', '--pretty=%s'], cwd=stage)
+        # A deployment, not a working copy: drop the history so it cannot be
+        # mistaken for one and does not bloat the .old snapshot.
+        shutil.rmtree(stage / '.git', ignore_errors=True)
+        say(f'取得提交 {commit[:10]}：{subject}')
+        return {'branch': branch, 'commit': commit, 'subject': subject}
+
+    def root(self, stage):
+        """The project may live in a subdirectory of the repository."""
+        inner = self.settings.get('subdirectory')
+        if not inner:
+            return stage
+        candidate = stage / inner
+        if not candidate.is_dir():
+            raise UpdateError(f'仓库里没有 source.subdirectory 指定的目录 {inner}。')
+        return candidate
+
+
+class Deployer:
+    def __init__(self, target, config, docker, journal_path, script, config_path, dry_run=False):
+        self.target = target
+        self.config = config
+        self.docker = docker
+        self.journal_path = journal_path
+        self.script = script
+        self.config_path = config_path
+        self.dry_run = dry_run
+        self.stamp = stamp()
+        self.record = {
+            'protocol': PROTOCOL,
+            'target': str(target),
+            'name': config.get('name', 'deployment'),
+            'started': dt.datetime.now().isoformat(timespec='seconds'),
+            'state': 'starting',
+            'composeProject': docker.project,
+        }
+        self.containers = {}
+        self.images = {}
+        self.backup_dir = None
+        self.snapshot = None
+        self.rollback_tags = {}
+        # True only once the live services have actually been touched; a failure
+        # before that leaves them running and must not trigger a restart.
+        self.switched = False
+
+    def note(self, state, **extra):
+        self.record['state'] = state
+        self.record['updated'] = dt.datetime.now().isoformat(timespec='seconds')
+        self.record.update(extra)
+        if not self.dry_run:
+            write_private_json(self.journal_path, self.record)
+
+    def protected(self):
+        return set(ALWAYS_PROTECTED) | set(self.config.get('protect', []))
+
+    def _single_running(self, service):
+        listed = [line.strip() for line in self.docker.compose(['ps', '-q', service], cwd=self.target).splitlines() if line.strip()]
+        if len(listed) != 1:
+            raise UpdateError(
+                f'当前 Compose 项目里没有唯一正在运行的 {service} 服务。请在原部署目录执行；'
+                f'若原来用 -p 指定过项目名，请加 --project 原项目名。脚本不会新建数据库实例。')
+        identifier = listed[0]
+        if not CONTAINER_ID.match(identifier):
+            raise UpdateError(f'{service} 的容器 ID 异常，更新中止。')
+        if self.docker.docker(['inspect', '--format', '{{.State.Running}}', identifier]) != 'true':
+            raise UpdateError(f'原 {service} 容器未在运行。请先启动原有部署。')
+        return identifier
+
+    # -- first deployment
+
+    def deploy_fresh(self, stage_root):
+        say(f'{self.target} 还没有部署，执行初次部署。')
+        self.note('deploying')
+        if self.dry_run:
+            say(f'  [dry-run] 把新版本放到 {self.target}')
+        else:
+            shutil.move(str(stage_root), str(self.target))
+        self.place_self()
+        command = self.config.get('firstDeploy', {}).get('command')
+        if not command:
+            say('配置里没有 firstDeploy.command，文件已就位，请按项目文档手动启动。')
+            self.note('deployed')
+            return
+        say('正在执行初次部署命令…')
+        self.docker.run(list(command), capture=False, cwd=self.target, mutating=True)
+        self.verify(fresh=True)
+        self.note('deployed')
+        say(f'初次部署完成：{self.target}')
+
+    # -- update
+
+    def check_preconditions(self):
+        require = self.config.get('require', {})
+        hints = require.get('missingFileHint', {})
+        for name in require.get('files', []):
+            if not (self.target / name).is_file():
+                raise UpdateError(hints.get(name, f'未找到 {name}，更新中止。'))
+        self.docker.docker(['compose', 'version'])
+        self.docker.docker(['info'])
+        self.docker.compose(['config', '--quiet'], cwd=self.target)
+        for service in require.get('runningServices', []):
+            self.containers[service] = self._single_running(service)
+            self.images[service] = self.docker.docker(['inspect', '--format', '{{.Image}}', self.containers[service]])
+        say('原有服务检查通过：' + '、'.join(f'{name} ({cid[:12]})' for name, cid in self.containers.items()))
+
+    def back_up(self):
+        settings = self.config.get('backup', {})
+        say(self.config.get('messages', {}).get('backupStarting', '正在备份；备份成功后才更新程序。'))
+        directory = self.target / settings.get('directory', 'backups') / f'update-{self.stamp}'
+        if self.dry_run:
+            say(f'  [dry-run] 备份目录 {directory}')
+        else:
+            directory.mkdir(parents=True, exist_ok=False)
+        self.backup_dir = directory
+        self.record['backup'] = str(directory)
+
+        optional = set(settings.get('optionalFiles', []))
+        secrets = set(settings.get('secretFiles', []))
+        for name in settings.get('files', []):
+            source = self.target / name
+            if not source.is_file():
+                if name in optional:
+                    continue
+                raise UpdateError(f'缺少要备份的文件 {name}，未更新程序。')
+            if not self.dry_run:
+                shutil.copy2(source, directory / name)
+                if name in secrets:
+                    os.chmod(directory / name, SECRET_MODE)
+        self._write_backup_note(directory)
+        for item in settings.get('fromContainers', []):
+            self._copy_from_container(item, directory)
+        postgres = settings.get('postgres')
+        if postgres:
+            self._dump_postgres(postgres, directory)
+        say(f'备份完成：{directory}')
+
+    def _write_backup_note(self, directory):
+        lines = [f'updater protocol: {PROTOCOL}',
+                 f'compose project argument: {self.docker.project or "(deployment directory default)"}']
+        lines += [f'{service}: {cid}' for service, cid in self.containers.items()]
+        lines += [f'{service} image: {image}' for service, image in self.images.items()]
+        if self.record.get('source'):
+            lines.append(f'new commit: {self.record["source"].get("commit")}')
+        if not self.dry_run:
+            (directory / 'deployment.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    def _copy_from_container(self, item, directory):
+        service = item['service']
+        container = self.containers.get(service)
+        if not container:
+            raise UpdateError(f'配置要求从 {service} 容器取文件，但该服务不在 runningServices 中。')
+        target = directory / item['saveAs']
+        if self.dry_run:
+            say(f'  [dry-run] 从 {service} 取出 {item["path"]}')
+            return
+        try:
+            self.docker.docker(['cp', f'{container}:{item["path"]}', str(target)])
+        except UpdateError:
+            raise UpdateError(item.get('failHint', f'无法从 {service} 备份 {item["path"]}，未更新程序。'))
+        exact = item.get('exactBytes')
+        size = target.stat().st_size if target.exists() else 0
+        if exact is not None and size != exact:
+            raise UpdateError(f'{item["saveAs"]} 长度异常（{size} 字节，应为 {exact}），未更新程序。')
+        if exact is None and size == 0:
+            raise UpdateError(f'{item["saveAs"]} 为空，未更新程序。')
+        if item.get('secret', True):
+            os.chmod(target, SECRET_MODE)
+
+    def _dump_postgres(self, settings, directory):
+        """pg_dump only. The updater never runs SQL and never restores."""
+        service = settings['service']
+        container = self.containers.get(service)
+        if not container:
+            raise UpdateError(f'配置要求备份 {service} 的数据库，但该服务不在 runningServices 中。')
+        if self.dry_run:
+            say(f'  [dry-run] 备份 {service} 数据库')
+            return
+        user = self.docker.docker(['exec', container, 'printenv', settings['userEnv']])
+        database = self.docker.docker(['exec', container, 'printenv', settings['databaseEnv']])
+        if not user or not database:
+            raise UpdateError('数据库参数不完整，停止更新。')
+        remote = f'/tmp/compose-update-{self.stamp}.dump'
+        target = directory / settings.get('saveAs', 'database.dump')
+        created = False
+        try:
+            self.docker.docker(['exec', container, 'pg_dump', '-U', user, '-d', database, '-Fc', '-f', remote])
+            created = True
+            self.docker.docker(['exec', container, 'chmod', '600', remote])
+            listing = self.docker.docker(['exec', container, 'pg_restore', '-l', remote])
+            (directory / settings.get('listingAs', 'database-contents.txt')).write_text(listing + '\n', encoding='utf-8')
+            self.docker.docker(['cp', f'{container}:{remote}', str(target)])
+        finally:
+            if created:
+                try:
+                    self.docker.docker(['exec', container, 'rm', '-f', remote], check=False)
+                except UpdateError:
+                    warn(f'提示：容器内的临时备份 {remote} 未清理；正式备份已保留。')
+        if not target.exists() or target.stat().st_size == 0:
+            raise UpdateError('数据库备份为空，未更新程序。')
+        os.chmod(target, SECRET_MODE)
+
+    def snapshot_previous(self):
+        """Copy the whole deployment to a sibling <name>.old before replacing it.
+
+        An existing snapshot is renamed aside rather than deleted: this tool
+        never destroys the only copy of an earlier version. Data directories and
+        the backups folder are left out so the snapshot stays small — an update
+        does not replace them anyway.
+        """
+        snapshot = self.target.parent / (self.target.name + '.old')
+        if snapshot.exists():
+            retired = self.target.parent / f'{self.target.name}.old.{self.stamp}'
+            if self.dry_run:
+                say(f'  [dry-run] 把已有的 {snapshot.name} 改名为 {retired.name}')
+            else:
+                snapshot.rename(retired)
+            say(f'上一份快照已保留为 {retired.name}，确认不再需要后可自行删除。')
+        skip = self.protected() - {'.env'}
+        if self.dry_run:
+            say(f'  [dry-run] 把整个项目复制为 {snapshot}')
+        else:
+            shutil.copytree(self.target, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*skip))
+            os.chmod(snapshot, 0o700)
+        self.snapshot = snapshot
+        self.record['snapshot'] = str(snapshot)
+        say(f'旧版本已完整保留在 {snapshot}')
+
+    def merge_new_version(self, stage_root):
+        """Overlay the new files onto the deployment, never deleting anything.
+
+        The same effect as merging an update package by hand, which is what the
+        deployment documentation has always described — except that .env, the
+        backups and the local data directories can never be touched.
+        """
+        protected = self.protected()
+        if self.dry_run:
+            say(f'  [dry-run] 把新版本合并覆盖到 {self.target}（保留 {"、".join(sorted(protected))}）')
+            return
+        copied = 0
+        for source in sorted(stage_root.rglob('*')):
+            relative = source.relative_to(stage_root)
+            if relative.parts[0] in protected:
+                continue
+            destination = self.target / relative
+            if source.is_dir():
+                destination.mkdir(parents=True, exist_ok=True)
+            else:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+                copied += 1
+        say(f'新版本已合并覆盖到 {self.target}（{copied} 个文件）。')
+
+    def tag_rollback_images(self):
+        for service in self.config.get('update', {}).get('recreate', []):
+            image = self.images.get(service)
+            if not image:
+                continue
+            tag = f'compose-update-rollback-{service}:{self.stamp}'
+            self.docker.docker(['tag', image, tag], mutating=True)
+            self.rollback_tags[service] = tag
+        self.record['rollbackTags'] = self.rollback_tags
+
+    def build_and_recreate(self):
+        settings = self.config.get('update', {})
+        messages = self.config.get('messages', {})
+        build = settings.get('build', [])
+        if build:
+            say(messages.get('buildStarting', '正在构建新版本；此阶段原服务继续运行。'))
+            self.docker.compose(['build', *build], cwd=self.target, capture=False, mutating=True)
+        # Everything above leaves the running containers untouched, so this is a
+        # state that owes no recovery.
+        self.note('prepared')
+        recreate = settings.get('recreate', [])
+        if recreate:
+            say('正在切换到新版本…')
+            self.switched = True
+            self.note('recreating')
+            self.docker.compose(['up', '-d', '--no-deps', *recreate], cwd=self.target, capture=False, mutating=True)
+
+    def verify(self, fresh=False):
+        settings = self.config.get('verify', {})
+        if not fresh:
+            for service in settings.get('unchangedServices', []):
+                if self._single_running(service) != self.containers.get(service):
+                    raise UpdateError(settings.get('unchangedHint', f'{service} 实例与更新前不同，请检查原项目配置。'))
+        health = settings.get('health')
+        if health:
+            self._await_health(health)
+
+    def _await_health(self, settings):
+        service = settings['service']
+        if self.dry_run:
+            say(f'  [dry-run] 等待 {service} 健康检查通过')
+            return
+        deadline = time.monotonic() + settings.get('timeoutSeconds', 180)
+        last = ''
+        while time.monotonic() < deadline:
+            container = self._single_running(service)
+            status = self.docker.docker(
+                ['inspect', '--format', '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}', container])
+            last = status
+            if status == 'healthy':
+                say(f'{service} 健康检查通过。')
+                return
+            if status == 'none':
+                say(f'{service} 镜像没有定义健康检查，跳过等待。')
+                return
+            if status == 'unhealthy':
+                raise UpdateError(f'{service} 启动后健康检查失败。')
+            time.sleep(2)
+        raise UpdateError(f'{service} 在限定时间内没有变为 healthy（最后状态：{last}）。')
+
+    def roll_back(self, reason):
+        """Restore the previous files and images. Data is never touched."""
+        if not self.switched:
+            # The old containers are still the ones running; restarting them
+            # would be an unnecessary outage. Only the files need putting back.
+            self._restore_files()
+            self.note('failed_before_stop', error=reason)
+            return False
+        say('更新失败，正在回滚到更新前的版本…')
+        self._restore_files()
+        restored = []
+        for service, tag in self.rollback_tags.items():
+            try:
+                self.docker.docker(['tag', tag, self._image_reference(service)], mutating=True)
+                restored.append(service)
+            except UpdateError as error:
+                warn(f'{service} 回滚镜像失败：{error}')
+        if restored:
+            try:
+                self.docker.compose(['up', '-d', '--no-deps', *restored], cwd=self.target, capture=False, mutating=True)
+            except UpdateError as error:
+                warn(f'回滚时重建服务失败：{error}')
+                # Switched but not serving. Deliberately NOT a final state, so
+                # the next run still reports that recovery is owed.
+                self.note('rollback_failed', error=reason, rollbackError=str(error))
+                warn('部署处于中间状态：新版本已切换但未能回滚。')
+                warn(f'旧版本文件在 {self.snapshot}；原镜像标记为 {", ".join(self.rollback_tags.values())}；备份在 {self.backup_dir}。')
+                warn('请先运行 docker compose ps 查看现状，再决定重新执行本脚本或手动用上述标记启动。')
+                return False
+        self.note('rolled_back', error=reason)
+        say(f'已回滚。旧版本文件也已从 {self.snapshot} 还原。')
+        return True
+
+    def _restore_files(self):
+        if not self.snapshot or self.dry_run or not self.snapshot.is_dir():
+            return
+        protected = self.protected()
+        for source in sorted(self.snapshot.rglob('*')):
+            relative = source.relative_to(self.snapshot)
+            if relative.parts[0] in protected:
+                continue
+            destination = self.target / relative
+            if source.is_dir():
+                destination.mkdir(parents=True, exist_ok=True)
+            elif source.is_file():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+        # Files the new version added are left alone: they are inert once the old
+        # code is back, and deleting by difference risks removing real data.
+
+    def _image_reference(self, service):
+        container = self.containers.get(service)
+        if container:
+            try:
+                return self.docker.docker(['inspect', '--format', '{{.Config.Image}}', container])
+            except UpdateError:
+                pass
+        return self.images.get(service, '')
+
+    def place_self(self):
+        """Put the script and the config that was run into the deployment.
+
+        The repository ships its own copies; the operator's config carries the
+        repository address and any credentials, so that one has to win.
+        """
+        if self.dry_run:
+            say(f'  [dry-run] 把 {self.script.name} 和 {self.config_path.name} 放回 {self.target}')
+            return
+        for source in (self.script, self.config_path):
+            destination = self.target / source.name
+            if source.resolve() == destination.resolve():
+                continue
+            shutil.copy2(source, destination)
+        os.chmod(self.target / self.config_path.name, SECRET_MODE)
+        os.chmod(self.target / self.script.name, 0o755)
+        say(f'脚本与配置已归位到 {self.target}')
+
+    def finish(self):
+        messages = self.config.get('messages', {})
+        self.note('complete')
+        say(messages.get('finished', '更新完成。'))
+        if self.snapshot:
+            say(f'旧版本：{self.snapshot}')
+        if self.backup_dir:
+            say(f'备份：{self.backup_dir}。' + messages.get('keepBackup', ''))
+
+
+def ask(prompt, default='', secret=False, keep=None):
+    """One prompt. getpass only when there is a terminal, so piped input works."""
+    # A secret's current value must never be echoed as the default hint: it
+    # would land on the operator's screen and in the session scrollback.
+    if keep is None:
+        keep = '回车保留原值' if secret else f'回车保留 {default}'
+    shown = f'{prompt}' + (f'（{keep}）' if default else '') + '：'
+    if secret and sys.stdin.isatty():
+        import getpass
+        answer = getpass.getpass(shown)
+    else:
+        say(shown)
+        answer = sys.stdin.readline()
+        if answer == '':
+            raise UpdateError('输入已结束，配置未完成。')
+        answer = answer.rstrip('\n')
+    answer = answer.strip()
+    return answer or default
+
+
+def configured(config):
+    return bool((config.get('source') or {}).get('url'))
+
+
+def repository_host(url):
+    """The host (and port) a repository address points at, lower-cased.
+
+    Used to tell whether a stored token still belongs to the repository: a
+    token is issued by one server, and must never follow the address to
+    another. Understands both https://host/path and scp-like git@host:path.
+    """
+    url = (url or '').strip()
+    if '://' in url:
+        try:
+            parts = urllib.parse.urlsplit(url)
+            host = (parts.hostname or '').lower()
+            return f'{host}:{parts.port}' if parts.port else host
+        except ValueError:
+            return ''
+    match = re.match(r'^(?:[^@/\s]+@)?([^:/\s]+):', url)
+    return match.group(1).lower() if match else ''
+
+
+def configure(config, config_path):
+    """Ask for the repository and how to reach it, then save the config.
+
+    Deliberately plain prompts rather than a full-screen interface: this runs
+    over SSH on a server, and a prompt sequence is both testable and easy to
+    script around.
+    """
+    source = dict(config.get('source') or {})
+    say('')
+    say('=== 设置代码仓库 ===')
+    say('脚本从 git 仓库取新版本。私有仓库推荐用 SSH 部署密钥，服务器上不用保存任何令牌。')
+    say('')
+    old_host = repository_host(source.get('url', ''))
+    url = ask('仓库地址（如 git@主机:组织/仓库.git 或 https://主机/组织/仓库.git）', source.get('url', ''))
+    if not url:
+        raise UpdateError('没有填写仓库地址，配置未完成。')
+    if source.get('token') and repository_host(url) != old_host:
+        # Pressing Enter would otherwise send this server's token to the new one.
+        source.pop('token', None)
+        say(f'仓库主机变了（{old_host or "未知"} → {repository_host(url) or "未知"}），原来保存的令牌不会带到新主机。')
+    source['url'] = url
+    source['branch'] = ask('分支', source.get('branch') or 'master')
+
+    if url.startswith('http'):
+        say('')
+        say('HTTPS 私有仓库需要访问令牌。令牌会保存在配置文件里（权限 600），')
+        say('并且会出现在 git 进程的命令行上，同机其他用户可以看到。')
+        say('改用 SSH 地址可以完全避免这两点。')
+        existing = source.get('token', '')
+        if existing:
+            # Enter keeps the stored token, so blank cannot also mean "clear" —
+            # it needs an answer of its own, one no real token would be.
+            token = ask('访问令牌', existing, secret=True, keep='回车保留原值，输入 - 清除')
+            if token == '-':
+                source.pop('token', None)
+                say('已清除保存的令牌。')
+            else:
+                source['token'] = token
+        else:
+            token = ask('访问令牌（留空表示公开仓库或已配好凭据助手）', '', secret=True)
+            if token:
+                source['token'] = token
+            else:
+                source.pop('token', None)
+    else:
+        source.pop('token', None)
+        say('')
+        say('使用 SSH 地址。请确认服务器上已配置可读取该仓库的密钥，例如：')
+        say('  ssh-keygen -t ed25519 -f ~/.ssh/deploy_key -N \'\'')
+        say('  # 把 ~/.ssh/deploy_key.pub 加到仓库的 Deploy keys（只给读权限）')
+        say('  ssh -T ' + url.split(':')[0])
+
+    config['source'] = source
+    write_private_json(config_path, config)
+    say('')
+    say(f'已保存到 {config_path}（权限 600）。')
+    say(f'仓库：{redact(source["url"])}   分支：{source["branch"]}')
+    say('')
+    return config
+
+
+def load_config(path):
+    try:
+        text = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        raise UpdateError(f'未找到配置文件 {path}。请把它和脚本放在一起。')
+    try:
+        config = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise UpdateError(f'配置文件 {path} 不是合法 JSON：{error}')
+    if not isinstance(config, dict):
+        raise UpdateError(f'配置文件 {path} 的顶层必须是一个对象。')
+    return config
+
+
+def marker_file(config):
+    return (config.get('require', {}).get('files') or ['compose.yaml'])[0]
+
+
+def resolve_target(script_directory, config):
+    """Work next to the script, or inside the deployment once it lives there."""
+    if (script_directory / marker_file(config)).is_file():
+        return script_directory
+    name = config.get('target', {}).get('directory') or config.get('name', 'deployment')
+    return script_directory / name
+
+
+def report_status(journal_path):
+    record = read_journal(journal_path)
+    if not record:
+        say('这个部署还没有用本脚本运行过，或记录不可读。')
+        return 0
+    say(f'上次运行：{record.get("updated", record.get("started", "?"))}  状态：{record.get("state")}')
+    for key, label in (('snapshot', '旧版本'), ('backup', '备份'), ('error', '错误')):
+        if record.get(key):
+            say(f'{label}：{record[key]}')
+    if record.get('state') not in FINAL_STATES:
+        say('上次运行没有正常结束，部署可能停在中途。请检查 docker compose ps 后再重新运行本脚本。')
+        return 2
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='从 git 仓库部署或更新一个 Docker Compose 项目。')
+    parser.add_argument('--config', help='配置文件路径，默认为脚本同目录的 update.config.json')
+    parser.add_argument('--project', help='原部署使用的 Compose 项目名（原来用 docker compose -p 时需要）')
+    parser.add_argument('--dry-run', action='store_true', help='只显示会执行的操作，不做任何改动')
+    parser.add_argument('--status', action='store_true', help='报告上次运行的结果并退出')
+    parser.add_argument('--configure', action='store_true', help='重新设置代码仓库地址与访问方式')
+    arguments = parser.parse_args(argv)
+
+    script = Path(__file__).resolve()
+    config_path = Path(arguments.config).resolve() if arguments.config else script.parent / 'update.config.json'
+
+    try:
+        config = load_config(config_path)
+        target = resolve_target(script.parent, config).resolve()
+        state = state_directory(target)
+        journal = state / 'journal.json'
+        if arguments.status:
+            return report_status(journal)
+
+        if arguments.configure:
+            if arguments.dry_run:
+                raise UpdateError('--configure 要把配置写进磁盘，和 --dry-run 的「不改动任何文件」相抵。去掉其中一个。')
+            configure(config, config_path)
+            return 0
+        if not configured(config):
+            # First run: ask instead of making the operator hand-edit JSON.
+            # Asking would end in a write, so --dry-run must refuse here rather
+            # than prompt: its whole promise is that nothing on disk changes.
+            if arguments.dry_run:
+                raise UpdateError(
+                    '还没有设置代码仓库，而 --dry-run 不会写配置文件。'
+                    f'请先运行 python3 update.py --configure，或直接编辑 {config_path} 的 source.url 和 source.branch。')
+            # Without a terminal there is nobody to ask, so fail rather than
+            # hang — this may be running from cron or a provisioning script.
+            if not sys.stdin.isatty():
+                raise UpdateError(
+                    '还没有设置代码仓库。请在终端里运行 python3 update.py --configure，'
+                    f'或直接编辑 {config_path} 的 source.url 和 source.branch。')
+            config = configure(config, config_path)
+
+        previous = read_journal(journal)
+        if previous.get('state') and previous['state'] not in FINAL_STATES:
+            warn(f'上一次运行停在 {previous["state"]} 状态，可能被中断。')
+            warn('请先运行 docker compose ps 确认服务状态，必要时参考：' + str(previous.get('snapshot') or previous.get('backup') or '(无)'))
+
+        with Lock(state / 'update.lock'):
+            docker = Docker(project=arguments.project, dry_run=arguments.dry_run)
+            deployer = Deployer(target, config, docker, journal, script, config_path, dry_run=arguments.dry_run)
+            stage = target.parent / f'.{target.name}.incoming-{deployer.stamp}'
+            try:
+                deployer.note('fetching')
+                source = Source(config.get('source'), docker)
+                deployer.record['source'] = source.fetch(stage)
+                stage_root = source.root(stage) if not arguments.dry_run else stage
+
+                if not (target / marker_file(config)).is_file():
+                    deployer.deploy_fresh(stage_root)
+                    return 0
+
+                deployer.note('checking')
+                deployer.check_preconditions()
+                deployer.back_up()
+                deployer.snapshot_previous()
+                deployer.merge_new_version(stage_root)
+                deployer.place_self()
+                deployer.tag_rollback_images()
+                try:
+                    deployer.build_and_recreate()
+                    deployer.verify()
+                except UpdateError as error:
+                    deployer.roll_back(str(error))
+                    raise
+                deployer.finish()
+            finally:
+                if stage.exists():
+                    shutil.rmtree(stage, ignore_errors=True)
+        return 0
+    except UpdateError as error:
+        warn(str(error))
+        return 1
+    except KeyboardInterrupt:
+        warn('已中断。请运行 python3 update.py --status 查看停在哪一步。')
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())

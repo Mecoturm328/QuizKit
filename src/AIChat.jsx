@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import RichText from './RichText';
 import { Loader2, MessageCircle, Send, Trash2 } from 'lucide-react';
 import { api } from './api';
 
@@ -82,7 +83,7 @@ export default function AIChat({
   <div className="ai-chat-list" ref={listRef} role="log" aria-live="polite">
     {messages === null ? <div className="ai-chat-loading"><Loader2 size={16} className="spin" />正在载入对话…</div> : empty ? <div className="ai-chat-empty">还没有提问。可以问「这道题为什么选 B」「这个题库里哪些题考了索引」「帮我总结这章重点」。</div> : messages.map((m, i) => <div key={i} className={'ai-chat-message ' + m.role}>
       <span className="ai-chat-role">{m.role === 'user' ? '我' : 'AI'}</span>
-      <p>{m.content}</p>
+      <RichText source="ai" text={m.content} />
     </div>)}
     {sending && <div className="ai-chat-message assistant pending">
       <span className="ai-chat-role">AI</span>

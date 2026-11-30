@@ -1,0 +1,95 @@
+{
+  "name": "QuizKit",
+  "comment": "描述这个部署，供 update.py 使用。脚本本身不认识 QuizKit；项目相关的内容全在这里。",
+  "source": {
+    "comment": "首次运行脚本会直接问你这些；也可以随时运行 python3 update.py --configure 重设。私有仓库推荐 SSH 部署密钥：url 写 git@主机:组织/仓库.git，不用保存令牌。用 HTTPS 时令牌存在 token 字段，本文件权限会被设为 600。",
+    "url": "",
+    "branch": "master",
+    "subdirectory": ""
+  },
+  "target": {
+    "directory": "QuizKit"
+  },
+  "firstDeploy": {
+    "comment": "start.sh 首次运行会生成随机数据库密码写入 .env，再构建并启动。",
+    "command": [
+      "sh",
+      "./start.sh"
+    ]
+  },
+  "protect": [
+    "update.config.json"
+  ],
+  "require": {
+    "files": [
+      "compose.yaml",
+      ".env"
+    ],
+    "missingFileHint": {
+      "compose.yaml": "未找到原 compose.yaml。请将更新包合并覆盖到原 QuizKit 目录，不要另建目录启动。",
+      ".env": "未找到原 .env。请保留原配置文件，不要重新生成数据库密码。"
+    },
+    "runningServices": [
+      "web",
+      "db"
+    ]
+  },
+  "backup": {
+    "directory": "backups",
+    "files": [
+      "compose.yaml",
+      ".env",
+      "compose.override.yaml",
+      "compose.override.yml"
+    ],
+    "optionalFiles": [
+      "compose.override.yaml",
+      "compose.override.yml"
+    ],
+    "secretFiles": [
+      ".env"
+    ],
+    "fromContainers": [
+      {
+        "service": "web",
+        "path": "/app/data/master.key",
+        "saveAs": "master.key",
+        "exactBytes": 32,
+        "secret": true,
+        "failHint": "无法备份原 AI 加密主密钥，未更新程序。"
+      }
+    ],
+    "postgres": {
+      "service": "db",
+      "userEnv": "POSTGRES_USER",
+      "databaseEnv": "POSTGRES_DB",
+      "saveAs": "database.dump",
+      "listingAs": "database-contents.txt"
+    }
+  },
+  "update": {
+    "build": [
+      "web"
+    ],
+    "recreate": [
+      "web"
+    ]
+  },
+  "verify": {
+    "unchangedServices": [
+      "db"
+    ],
+    "unchangedHint": "数据库实例与更新前不同，请检查原项目配置；脚本未执行数据库重建。",
+    "health": {
+      "service": "web",
+      "mode": "container",
+      "timeoutSeconds": 180
+    }
+  },
+  "messages": {
+    "backupStarting": "先备份原数据库、AI 加密主密钥和部署配置；备份成功后才更新程序。",
+    "buildStarting": "正在构建新版 web；此阶段原网站继续运行。",
+    "finished": "程序更新完成，数据库容器保持原实例。",
+    "keepBackup": "备份含数据库和加密密钥，请妥善保管，不要公开分享。"
+  }
+}

@@ -51,7 +51,10 @@ export default function usePracticeNavigation(options) {
       const target = asElement(event.target),
         inside = surface.current?.contains(target);
       let targetKind = 'plain';
-      if (target?.closest('.order-item,.matching,[role="slider"],[role="listbox"]')) targetKind = 'widget'; else if (target?.closest(editable)) targetKind = inside && target.matches('.blank-fields input') ? 'blank-input' : 'editable'; else if (target?.closest('button,a,summary,[role="button"]')) targetKind = !inside ? 'outside-control' : target.closest('.answer-option') ? 'answer-option' : 'control';
+      // A code block only takes the arrow keys when it really scrolls sideways;
+      // otherwise focusing it must not cost the student Enter or arrow navigation.
+      const code = target?.closest('.code-block pre');
+      if (code) targetKind = (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && code.scrollWidth > code.clientWidth + 1 ? 'widget' : 'plain'; else if (target?.closest('.order-item,.matching,[role="slider"],[role="listbox"]')) targetKind = 'widget'; else if (target?.closest(editable)) targetKind = inside && target.matches('.blank-fields input') ? 'blank-input' : 'editable'; else if (target?.closest('button,a,summary,[role="button"]')) targetKind = !inside ? 'outside-control' : target.closest('.answer-option') ? 'answer-option' : 'control';
       const action = practiceKeyboardAction({
         ...latest.current,
         enabled: latest.current.enabled && !motion.current.isBusy(),

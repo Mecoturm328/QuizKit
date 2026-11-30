@@ -1,5 +1,6 @@
 import React from 'react';
 import { promptParts } from './prompt-images.mjs';
+import { CodeBlock } from './RichText';
 import './prompt-images.css';
 export default function QuestionPrompt({
   question
@@ -14,6 +15,8 @@ export default function QuestionPrompt({
           <img src={part.image.src} alt={part.image.alt || `题干图 ${part.index + 1}`} />
         </div>
       </details>
-    </figure> : part.text.trim() && <p className="question-prompt-text" key={i}>{part.text}</p>)}
+    </figure> : 'code' in part ? <CodeBlock key={i} code={part.code} lang={part.lang} /> : part.text.trim() && <p className="question-prompt-text" key={i}>
+      {part.text}
+    </p>)}
   </div>;
 }

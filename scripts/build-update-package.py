@@ -13,7 +13,7 @@ ARCHIVE = OUT / f'QuizKit-{VERSION}-update.zip'
 TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
-    'update.sh', 'update.ps1', '更新说明.txt', 'scripts/dev.mjs',
+    'update.py', 'update.config.json', '更新说明.txt', 'scripts/dev.mjs',
     'scripts/format.mjs', 'CLAUDE.md',
 ]
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
@@ -52,7 +52,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
         info = ZipInfo(name)
         info.date_time = (2026, 11, 8, 0, 0, 0)
         info.create_system = 3
-        info.external_attr = (0o100755 if name.endswith('.sh') else 0o100644) << 16
+        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('update.py') else 0o100644) << 16
         info.compress_type = ZIP_DEFLATED
         z.writestr(info, data)
 

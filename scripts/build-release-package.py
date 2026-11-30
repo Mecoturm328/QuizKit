@@ -30,7 +30,7 @@ DEPLOY_FILES = [
     'start.sh', 'start.ps1',
 ]
 # Updating an existing install in place.
-UPDATE_FILES = ['update.sh', 'update.ps1', '更新说明.txt']
+UPDATE_FILES = ['update.py', 'update.config.json', '更新说明.txt']
 # Building and running from source.
 BUILD_FILES = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
@@ -99,7 +99,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in sorted(entries.items()):
         info = ZipInfo(name, date_time=STAMP)
         info.create_system = 3
-        info.external_attr = (0o100755 if name.endswith('.sh') else 0o100644) << 16
+        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('update.py') else 0o100644) << 16
         info.compress_type = ZIP_DEFLATED
         z.writestr(info, data)
 
