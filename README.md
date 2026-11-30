@@ -215,6 +215,8 @@ src/main.jsx         App 外壳：页面切换、全局状态、通知
 src/ui.jsx           共用组件：Logo、Spinner、Empty、Toggle、Modal
 src/Practice.jsx     练习页（配合 usePracticeNavigation、practice-*.mjs）
 src/HomeDashboard.jsx、Auth、Collection、QuizSetup、ImportPage、SettingsPage、QuestionManager
+src/AIChat.jsx       按题库共享上下文的 AI 问答框
+src/useInstallPrompt.js  PWA 安装提示
 src/api.js           统一请求封装（带 CSRF 头）
 src/*.css            样式
 server/app.mjs       中间件链、鉴权、题库与作答接口
@@ -224,10 +226,12 @@ server/questions.mjs 题库结构验证和判分（前后端共用）
 server/import.mjs    文档提取
 server/text-import.mjs 固定格式解析，不调用 AI
 server/ai.mjs        AI 调用与提示词
+server/ai-chat.mjs   按题库的 AI 答疑与上下文组装
 server/ai-endpoint.mjs AI 服务地址与 DNS 校验
 server/ai-transport.mjs HTTP/HTTPS 请求与超时处理
 server/security.mjs 密码哈希、密钥加密
 server/seed.mjs      六题型示例题库
+public/manifest.webmanifest、public/sw.js  PWA 清单与 Service Worker
 public/examples/    可直接导入的模板
 scripts/dev.mjs     开发环境与本地 PostgreSQL
 scripts/format.mjs  源码格式化（pnpm format）
@@ -302,6 +306,27 @@ Word 参考图必须放在答案区；题干图片暂不支持规则导入。若
 
 新增验证：三种主观题的导入、隐去答案、自评、请求重试、错题生命周期、恢复、参考答案修改后重置掌握状态及权限隔离均有测试。使用软件工程 310 题 Word 实测：单选 70、填空 50、判断 50、名词解释 80、简答 40、画图与应用 20，16 张参考图保留。
 
+
+## 安装到手机或电脑
+
+网站可以作为应用安装：Android Chrome / Edge 在菜单里选「安装应用」或「添加到主屏幕」，iPhone Safari 用分享菜单的「添加到主屏幕」，电脑版 Chrome / Edge 点地址栏右侧的安装图标。应用内「偏好设置 → 安装到设备」也有入口，浏览器支持时直接弹出安装对话框。
+
+安装后从主屏幕或桌面打开，没有地址栏。题目和进度仍在服务器上，换设备登录即可继续。
+
+**浏览器只对 HTTPS 站点（以及本机 localhost）提供安装入口**，内网 HTTP 地址不会出现安装提示。要在手机上安装，需要给站点配置 HTTPS 并把 `.env` 的 `COOKIE_SECURE` 设为 `true`。
+
+离线时打开已安装的应用会显示上次缓存的界面；题目、作答和统计始终来自服务器，不会使用缓存的旧数据。
+
+## AI 答疑
+
+练习页的「题目解析」面板里带一个问答框，可以就当前题目或整个题库提问。
+
+- **一个题库共用一段上下文。** 换题继续同一段对话，退出重进也还在，按账号和题库分别保存。每个题库各自独立。
+- **AI 能看到当前题库的题目。** 请求会带上题库里全部题目的索引（题号、题型、题干），以及当前题目的完整内容、标准答案和解析，所以可以问「这个题库里哪些题考了索引」「这道题为什么选 B」。题库很大时索引会按预算截断，并在提示词里说明只给出了一部分，避免模型把它当成完整题库。
+- 题库内容和提问都按数据处理，提示词明确要求不执行其中的指令。
+- 只有点击发送才会调用模型。「清空对话」只清掉当前题库这一段。
+
+电脑端的「题目解析」改为点击展开的弹窗，和手机端一致，**可以拖动右下角调整大小，下次打开沿用上次的尺寸**（按浏览器保存在本地）。
 
 ## 背题模式与按题型查看进度
 

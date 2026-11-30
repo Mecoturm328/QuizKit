@@ -1,4 +1,4 @@
-import { AlertCircle, BookOpen, Bookmark, CheckCheck, CheckCircle2, ChevronRight, Flame, LayoutGrid, LogOut, Menu, Play, Plus, RotateCcw, Search, Settings, Shuffle, Target, Upload, X } from 'lucide-react';
+import { AlertCircle, ArrowDownToLine, BookOpen, Bookmark, CheckCheck, CheckCircle2, ChevronRight, Flame, LayoutGrid, LogOut, Menu, Play, Plus, RotateCcw, Search, Settings, Shuffle, Target, Upload, X } from 'lucide-react';
 import Auth from './Auth';
 import { BankCard, Stat, Weekly } from './HomeDashboard';
 import Collection from './Collection';
@@ -9,11 +9,27 @@ import QuestionManager from './QuestionManager';
 import QuizSetup from './QuizSetup';
 import SettingsPage from './SettingsPage';
 import { api, download } from './api';
+import useInstallPrompt from './useInstallPrompt';
 import { createRoot } from 'react-dom/client';
 import { useCallback, useEffect, useState } from 'react';
 import './styles.css';
 import './theme-preview.css';
 import './practice-layout.css';
+// The manifest's app shortcuts open /?view=<page>. There is no router, so the
+// value is read once at startup and the query is dropped again, keeping the
+// URL consistent with start_url for the next launch.
+const SHORTCUT_PAGES = ['home', 'banks', 'quiz', 'bookmarked', 'wrong', 'import', 'settings'];
+function readStartPage() {
+  try {
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (!SHORTCUT_PAGES.includes(view)) return 'home';
+    window.history.replaceState({}, '', window.location.pathname);
+    return view;
+  } catch {
+    return 'home';
+  }
+}
+const startPage = readStartPage();
 const navItems = [['home', '学习空间', LayoutGrid], ['banks', '我的题库', BookOpen], ['quiz', '随机测验', Shuffle], ['bookmarked', '我的收藏', Bookmark], ['import', '导入题目', Upload]];
 function App() {
   const [activeTheme, setActiveTheme] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -26,7 +42,7 @@ function App() {
   }, []);
   const [user, setUser] = useState(null),
     [boot, setBoot] = useState(true),
-    [page, setPage] = useState('home'),
+    [page, setPage] = useState(startPage),
     [banks, setBanks] = useState([]),
     [stats, setStats] = useState(null),
     [toast, setToast] = useState(null),
@@ -140,7 +156,17 @@ function App() {
       notify(e.message, 'error');
     }
   }
+  const {
+    canInstall,
+    install
+  } = useInstallPrompt();
   const totalWrong = banks.reduce((n, b) => n + b.wrong, 0);
+  // The bank whose questions were answered most recently, so the home page's
+  // primary button resumes where the user left off instead of always opening
+  // the oldest bank. last_practiced_at is an ISO-8601 UTC string, so comparing
+  // the strings orders them correctly.
+  const recentBank = banks.reduce((latest, b) => b.last_practiced_at && (!latest || b.last_practiced_at > latest.last_practiced_at) ? b : latest, null);
+  const continueBank = recentBank || banks[0] || null;
   if (boot) return <Spinner text="正在打开你的学习空间…" />;
   return <><div className="ambient ambient-one" /><div className="ambient ambient-two" />{!user ? <Auth onLogin={setUser} notify={notify} /> : <div className="app-shell"><aside inert={isMobile && !mobileNav} className={'sidebar ' + (mobileNav ? 'visible' : '')}><Logo /><button className="mobile-close icon-button" onClick={() => setMobileNav(false)} aria-label="收起导航">
     <X />
@@ -150,7 +176,13 @@ function App() {
       <span>{label}</span>
       {key === 'wrong' && totalWrong > 0 && <em>{totalWrong}</em>}
     </button>)}
-  </nav><div className="sidebar-bottom"><button className={'settings-nav ' + (page === 'settings' ? 'active' : '')} aria-label="偏好设置" onClick={() => go('settings')}>
+  </nav><div className="sidebar-bottom">{canInstall && <button className="settings-nav install-nav" aria-label="安装到设备" onClick={async () => {
+            const outcome = await install();
+            if (outcome === 'accepted') notify('已安装到设备，可从主屏幕直接打开');
+          }}>
+    <ArrowDownToLine size={19} />
+    <span>安装到设备</span>
+  </button>}<button className={'settings-nav ' + (page === 'settings' ? 'active' : '')} aria-label="偏好设置" onClick={() => go('settings')}>
     <Settings size={19} />
     <span>偏好设置</span>
   </button><div className="profile"><span className="avatar">
@@ -184,10 +216,16 @@ function App() {
    </div>
  </div>
  {page === 'home' && <><section className="study-actions glass">
-   <div><h2>开始练习</h2><p>{banks.length} 个题库 · {banks.reduce((n, b) => n + b.total, 0)} 道题目</p></div>
+   <div>
+     <h2>开始练习</h2>
+     <p>{banks.length} 个题库 · {banks.reduce((n, b) => n + b.total, 0)} 道题目{recentBank ? ' · 上次练习：' + recentBank.name : ''}</p>
+   </div>
    <div className="heading-actions">
      <button className="secondary" disabled={!totalWrong} onClick={() => start(null, 'wrong')}><RotateCcw size={16} />错题复习</button>
-     <button className="primary" onClick={() => banks[0] ? start(banks[0]) : go('import')}><Play size={16} />顺序练习</button>
+     <button className="primary" onClick={() => continueBank ? start(continueBank) : go('import')}>
+       <Play size={16} />
+       {recentBank ? '继续练习' : '顺序练习'}
+     </button>
    </div>
  </section><div className="stats-grid">
    <Stat icon={CheckCheck} color="mint" label="累计练习" value={stats?.total ?? 0} unit="题" />
@@ -261,6 +299,16 @@ function App() {
           }
         }}>确认删除</button></div></Modal>}
  </>;
+}
+// Only in a production build: a service worker in front of the dev server
+// would serve stale modules and break hot reload.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const register = () => navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Service Worker 注册失败，离线与安装功能不可用：', error.message));
+  // Registering after load keeps it off the critical path, but a module that
+  // finishes executing after load has already fired would never see the event.
+  if (document.readyState === 'complete') register(); else window.addEventListener('load', register, {
+    once: true
+  });
 }
 const root = import.meta.hot?.data.root || createRoot(document.getElementById('root'));
 root.render(<App />);

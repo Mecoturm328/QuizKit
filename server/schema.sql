@@ -45,3 +45,13 @@ CREATE TABLE IF NOT EXISTS ai_grading_jobs (
  request_hash text NOT NULL,token uuid NOT NULL,
  started_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- One AI conversation per user and question bank, so follow-up questions keep
+-- their thread while the user moves between the bank's questions.
+CREATE TABLE IF NOT EXISTS ai_conversations (
+ user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ bank_id uuid NOT NULL REFERENCES banks(id) ON DELETE CASCADE,
+ messages jsonb NOT NULL DEFAULT '[]'::jsonb,
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_id, bank_id)
+);

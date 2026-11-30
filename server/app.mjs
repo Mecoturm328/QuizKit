@@ -15,6 +15,7 @@ import { extract } from './import.mjs';
 import { registerQuestionManagement } from './question-management.mjs';
 import { registerPractice } from './practice.mjs';
 import { registerAIGrading } from './ai-grading.mjs';
+import { registerAIChat } from './ai-chat.mjs';
 import { answerImageSchema, gradingContent } from './grading-rubric.mjs';
 import { parseQuestionText } from './text-import.mjs';
 export const app = express();
@@ -172,7 +173,8 @@ app.get('/api/banks', async (req, res) => {
            count(q.id)::int AS total,
            count(p.question_id) FILTER (WHERE p.last_correct)::int AS mastered,
            count(p.question_id) FILTER (WHERE p.wrong)::int AS wrong,
-           count(p.question_id) FILTER (WHERE p.last_answered_at IS NOT NULL)::int AS practiced
+           count(p.question_id) FILTER (WHERE p.last_answered_at IS NOT NULL)::int AS practiced,
+           max(p.last_answered_at) AS last_practiced_at
       FROM banks b
       LEFT JOIN questions q ON q.bank_id = b.id
       LEFT JOIN progress p ON p.question_id = q.id AND p.user_id = $1
@@ -290,6 +292,7 @@ app.post('/api/questions/:id/reference', async (req, res) => {
   });
 });
 registerAIGrading(app, aiLimit);
+registerAIChat(app, aiLimit);
 app.post('/api/answers', async (req, res) => {
   const data = z.object({
     questionId: uuid,

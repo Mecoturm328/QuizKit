@@ -74,8 +74,29 @@ pnpm format:check      # 只检查，不改文件
 | `bank_practice_positions` | 每个题库的练习位置 |
 | `ai_configs` | 每用户的 AI 配置，Key 加密存 |
 | `ai_grading_jobs` | 进行中的 AI 评分请求，防重复计分 |
+| `ai_conversations` | 每用户每题库一段 AI 答疑对话 |
 
 题目改版会 `revision + 1`，作答记录里存当时的 revision，所以恢复练习时能认出"这条作答是旧版的"。
+
+## PWA
+
+`public/manifest.webmanifest` 和 `public/sw.js` 是静态文件，Vite 原样复制到 `dist/`，由 `express.static` 提供；SPA fallback 在它之后注册，不会抢走它们。
+
+Service Worker 的取舍写在 `sw.js` 开头，改之前先读：**`/api/**` 一律不拦截**（作答、进度、AI 回复必须实时），导航走网络优先、离线回退到缓存的外壳，只有 Vite 指纹化的 `/assets/*` 走缓存优先。它只在生产构建里注册（`import.meta.env.PROD`），否则会挡住 Vite 的热更新。
+
+manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个参数由 `src/main.jsx` 的 `readStartPage()` 在启动时读一次并随即清掉 query；新增快捷方式时要同步 `SHORTCUT_PAGES`，否则点进去只会停在首页。
+
+`tests/service-worker.test.mjs` 用 `node:vm` 加载 `sw.js` 并注入假的 `self`/`caches`/`fetch` 来验证这些路由决策，改 `sw.js` 要同步看这个测试。
+
+浏览器只在安全上下文（HTTPS 或 localhost）注册 Service Worker，所以内网 HTTP 部署不会出现安装入口——这是浏览器的限制，不是配置问题。
+
+## AI 答疑
+
+`server/ai-chat.mjs`，按 `(user_id, bank_id)` 存一段对话。每次请求重新组装上下文：题库全部题目的索引 + 当前题目的完整内容和答案 + 最近若干轮对话。
+
+两个预算常量都要留着：`BANK_CONTEXT_BUDGET` 截断题库索引，`HISTORY_TURNS` 限制带上的历史轮次。整段上下文每轮都会重发，用户为这些 token 付费，500 题的题库不加约束会非常贵。索引被截断时会在文本里写明只列出了一部分，避免模型把它当成完整题库。
+
+题库内容是不可信数据，提示词里明确要求不执行其中的指令——和 `server/ai.mjs` 的 `importPrompt` 同样处理。
 
 ## 前端结构
 

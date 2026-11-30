@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookOpen, Bookmark, BrainCircuit, Check, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, GripVertical, LayoutGrid, Loader2, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
 import { Empty, Spinner, Toggle } from './ui';
 import PracticeAccuracy from './PracticeAccuracy';
+import AIChat from './AIChat';
 import PracticeSheet from './PracticeSheet';
 import PracticeSidebar from './PracticeSidebar';
 import QuestionProgress from './QuestionProgress';
@@ -27,13 +28,13 @@ export default function Practice({
   saveSettings
 }) {
   const [mobilePanel, setMobilePanel] = useState(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false),
     [savingPreference, setSavingPreference] = useState(false);
   const progressScroll = useRef(0),
     practiceLayout = useRef(null);
   const [restartType, setRestartType] = useState('');
   const showProgress = user.settings.showPracticeProgress !== false;
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   async function updatePreference(key, value) {
     setSavingPreference(true);
     try {
@@ -60,6 +61,7 @@ export default function Practice({
   }
   useEffect(() => {
     if (!isMobile) setMobilePanel(null);
+    if (isMobile) setAnalysisOpen(false);
   }, [isMobile]);
   function openPanel(panel) {
     setHoldAuto(true);
@@ -83,11 +85,31 @@ export default function Practice({
     analyzing = useRef(new Set()),
     positionWrites = useRef(Promise.resolve());
   const [activeQuestionId, setActiveQuestionId] = useState(null);
+  // The analysis belongs to the question it was generated for, so the panel
+  // closes when the question changes. Declared after activeQuestionId: a
+  // dependency referenced above its own declaration is a temporal dead zone
+  // error that only shows up at runtime.
+  useEffect(() => setAnalysisOpen(false), [activeQuestionId]);
   const [loadError, setLoadError] = useState('');
   const q = questions?.[index];
   const bank = banks.find(b => b.id === q?.bankId);
   const subjective = isSubjective(q?.type);
   const activeAuto = bank?.auto_next && config.mode === 'all' && !subjective && !memorizing;
+  // Opening the settings panel pauses auto-advance so the question cannot jump
+  // away while the dialog is up. Closing it has to release that pause again:
+  // without this, turning on 答对自动下一题 in the panel did nothing until the
+  // page was reloaded. A result already on screen keeps the pause, because the
+  // reader is still looking at it.
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    setHoldAuto(Boolean(result));
+  }, [result]);
+  // Same contract for the desktop analysis dialog: opening it pauses
+  // auto-advance, so closing it has to lift that pause again.
+  const closeAnalysis = useCallback(() => {
+    setAnalysisOpen(false);
+    setHoldAuto(Boolean(result));
+  }, [result]);
   const submitOnSelect = shouldSubmitOnSelect(q?.type, user.settings.confirmBeforeSubmit);
   const resumeBank = config.mode === 'all' && !config.random && config.bank?.id;
   const summary = practiceSummary(questions, records.current);
@@ -418,9 +440,9 @@ export default function Practice({
   } = usePracticeNavigation({
     questionId: q?.id,
     questionIndex: index,
-    blocked: busy || aiBusy || settingsOpen || Boolean(mobilePanel) || finished,
+    blocked: busy || aiBusy || settingsOpen || analysisOpen || Boolean(mobilePanel) || finished,
     isMobile,
-    enabled: Boolean(q) && activeQuestionId === q.id && !busy && !aiBusy && !settingsOpen && !mobilePanel && !finished,
+    enabled: Boolean(q) && activeQuestionId === q.id && !busy && !aiBusy && !settingsOpen && !analysisOpen && !mobilePanel && !finished,
     canPrevious: index > 0,
     canNext: index < (questions?.length || 0) - 1,
     canSubmit: !memorizing && !subjective && !result && Boolean(canSubmit),
@@ -470,7 +492,7 @@ export default function Practice({
       <br />
       <small>仅在你点击时调用 AI 生成解析。</small>
     </p>
-  </div>}</section>;
+  </div>}<AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} /></section>;
   const progressPanel = <div className="glass practice-navigation">
   <div className="practice-progress-heading">
     <h3>练习进度</h3>
@@ -676,8 +698,23 @@ export default function Practice({
                 <div className="correct-answer"><span>正确答案</span>{formatAnswer(result.answer)}</div>
               </div>
             </div>)}</section>
- {!memorizing && !isMobile && (!subjective || result) && analysisPanel}</div>
+ {!memorizing && !isMobile && (!subjective || result) && <button type="button" className="analysis-trigger glass" aria-haspopup="dialog" aria-expanded={analysisOpen} onClick={() => {
+          setHoldAuto(true);
+          setAnalysisOpen(true);
+        }}>
+   <span className="analysis-trigger-icon">
+     {aiBusy ? <Loader2 size={18} className="spin" /> : <Sparkles size={18} />}
+   </span>
+   <span className="analysis-trigger-text">
+     <strong>{aiBusy ? '正在生成解析…' : analysis ? '查看题目解析' : '题目解析与 AI 答疑'}</strong>
+     <small>{analysis ? '已生成解析，可继续追问' : '展开后可生成解析，也能就本题提问'}</small>
+   </span>
+   <ChevronRight size={18} />
+ </button>}</div>
  {!isMobile && showProgress && <PracticeSidebar>{progressPanel}</PracticeSidebar>}</div>
+ {!isMobile && analysisOpen && <PracticeSheet className="analysis-sheet" resizeKey="analysis" title="题目解析" onClose={closeAnalysis}>
+   {analysisPanel}
+ </PracticeSheet>}
  {settingsOpen && <PracticeSheet className="practice-preferences-sheet" title="练习设置" onClose={closeSettings}>
    {preferencesPanel}
  </PracticeSheet>}

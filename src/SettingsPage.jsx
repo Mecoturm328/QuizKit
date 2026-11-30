@@ -1,12 +1,18 @@
-import { Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Target } from 'lucide-react';
+import { ArrowDownToLine, Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Sun, Target } from 'lucide-react';
 import { Modal, Spinner, Toggle } from './ui';
 import { api } from './api';
+import useInstallPrompt from './useInstallPrompt';
 import { useEffect, useState } from 'react';
 export default function SettingsPage({
   user,
   saveSettings,
   notify
 }) {
+  const {
+    canInstall,
+    installed,
+    install
+  } = useInstallPrompt();
   const [config, setConfig] = useState(null),
     [key, setKey] = useState(''),
     [showKey, setShowKey] = useState(false),
@@ -57,7 +63,12 @@ export default function SettingsPage({
       {label}
       {user.settings.theme === key && <CheckCircle2 size={16} />}
     </span>
-  </button>)}</div></section><form className="settings-card glass" onSubmit={async e => {
+  </button>)}</div></section><section className="settings-card glass"><div className="section-heading">
+    <h2><Smartphone size={20} />安装到设备</h2>
+  </div><p className="setting-hint">安装后从主屏幕或桌面直接打开，没有浏览器地址栏，和原生应用一样。题目与进度仍然保存在服务器，换设备登录即可继续。</p>{installed ? <div className="setting-note"><CheckCircle2 size={16} />已经以应用方式运行。</div> : <>{canInstall && <button type="button" className="secondary" onClick={async () => {
+              const outcome = await install();
+              if (outcome === 'accepted') notify('已安装到设备');
+            }}><ArrowDownToLine size={16} />安装到设备</button>}<div className="setting-note"><SlidersHorizontal size={16} />Android Chrome / Edge：菜单 →「安装应用」或「添加到主屏幕」。iPhone Safari：分享 →「添加到主屏幕」。电脑版 Chrome / Edge：地址栏右侧的安装图标。</div><div className="setting-note"><ShieldCheck size={16} />浏览器只对 HTTPS 站点（以及本机 localhost）提供安装，内网 HTTP 地址不会出现安装入口。</div></>}</section><form className="settings-card glass" onSubmit={async e => {
           e.preventDefault();
           setSavingPrefs(true);
           try {
