@@ -1,12 +1,13 @@
 QuizKit 覆盖更新包
-版本：V4.3 · update.py 交互界面、AI 解析对话卡片与界面动效（含此前更新）
+版本：V4.4 · 部署脚本统一放到 deploy/、一键 HTTPS（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
 更新有两种方式，二选一，不要混用：
-  方式 A（推荐）：用 update.py 从 git 仓库更新，见第二节。不需要这个压缩包。
+  方式 A（推荐）：用 deploy/update.py 从 git 仓库更新，见第二节。不需要这个压缩包。
   方式 B：手动把这个压缩包合并覆盖进原目录，然后自己执行 docker compose build/up。
-如果已经手动合并过，就不要再运行 update.py —— 它会从仓库重新取一份覆盖掉你合并的内容。
+同一次更新只用一种：这次已经手动合并过，就不要再为这次运行 update.py —— 它会从仓库
+重新取一份覆盖掉你合并的内容。以后的更新可以改用 update.py。
 
 一、方式 B：怎样手动覆盖
 
@@ -16,49 +17,71 @@ QuizKit 覆盖更新包
    不要先删除旧目录，也不要把整个原目录替换成一个新文件夹。
 3. 保留原来的 .env、compose.yaml、自定义 Compose 覆盖文件、数据库、数据卷及加密密钥。
    更新包不包含这些文件，因此正常的“合并并覆盖同名文件”不会替换它们。
-4. 注意：包内含一份空白的 update.config.json，手动覆盖会盖掉你已填好的仓库地址
-   （以及令牌，如果用的是令牌方式）。下次运行 update.py 时它会重新问你，照着填即可；
-   不想被覆盖就先把原来那份备份出来，解压后放回去。用方式 A 更新则不受影响，
-   脚本的 protect 列表会保住这个文件。
+4. 部署和运维脚本都在 deploy/ 里（update.py、start.sh、start.ps1、enable-https.sh
+   和 HTTPS 配置）。包里不带 deploy/update.config.json，手动覆盖不会盖掉你填好的
+   仓库地址和令牌。根目录里旧的同名脚本覆盖后不会自动消失；以后用
+   python3 QuizKit/deploy/update.py 更新成功一次（它会沿用根目录里的旧配置），
+   就会把旧配置搬进 deploy/，并清掉这些旧副本。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.3.0-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.4.0-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.3.0-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.4.0-update.zip" -d .
 
 二、Docker 部署：用 update.py 更新
 
-更新脚本改成了 update.py，直接从 git 仓库取新版本，不需要你再手动合并覆盖包。
+更新脚本是 update.py，直接从 git 仓库取新版本，不需要你再手动合并覆盖包。
 服务器需要 Python 3.8 以上和 git（Linux/macOS 一般自带）。
 
+脚本和配置放在哪：
+部署好之后都在项目的 deploy/ 目录里（QuizKit/deploy/update.py 和
+QuizKit/deploy/update.config.json），以后在项目所在的目录（如 ~）运行：
+  python3 QuizKit/deploy/update.py
+初次部署时把两个文件放在项目所在的目录（~），运行 python3 update.py；成功后
+它们会被移进 QuizKit/deploy/，外面不再留副本。
+
+从 V4.3 或更早的布局升级（脚本在 QuizKit/ 根目录，~ 下还有一份）：
+  python3 update.py                       在 ~ 下运行旧脚本，把新版本拉下来
+  python3 QuizKit/deploy/update.py --yes  新脚本沿用旧配置（不用重新填仓库和令牌），
+                                          再更新一次并收拾干净
+第二步会把配置搬进 deploy/，删掉 ~ 和 QuizKit/ 根目录里的 update.py、
+update.config.json，以及根目录里旧的 start.sh、start.ps1、enable-https.sh、
+compose.https.yaml、Caddyfile、update.sh、update.ps1（deploy/ 里有新的才删，
+被删的都还在 QuizKit.old 里）。只有成功后才删，失败或 --dry-run 什么都不动；
+~ 下属于别的部署的 update.py 不会动。第二步也可以留到下次更新时再做。
+之前用 sudo 运行的（配置文件属于 root、权限 600），两步都照样加 sudo：
+  sudo python3 update.py
+  sudo python3 QuizKit/deploy/update.py --yes
+.env 里还引用根目录的 compose.https.yaml（V4.3 时启用过 HTTPS）时，这几个根目录
+文件先保留；运行一次 sh deploy/enable-https.sh 改用新路径，下次更新再清。
+
 原部署里还没有 update.py 时（旧版本用的是 update.sh / update.ps1）：
-这个脚本不要求原部署里已经有它，把两个文件放进原项目目录即可，一次性操作。
+这个脚本不要求原部署里已经有它，把两个文件放在项目所在的目录（~）运行一次即可。
 
 仓库是私有的，不能用 raw.githubusercontent.com 直接下载（会返回 404）。最省事的是
 从本机传，服务器上不留令牌：
-  scp update.py update.config.json 服务器:~/QuizKit/
-也可以从这个压缩包里直接取出这两个文件。
+  scp deploy/update.py deploy/update.config.json 服务器:~/
+也可以从发布包或迁移包的 deploy/ 里取出这两个文件（这个覆盖更新包只带 update.py）。
 要用令牌下载就得走 API：
   curl -fsSL -H "Authorization: Bearer 令牌" -H "Accept: application/vnd.github.raw" \
-    "https://api.github.com/repos/组织/仓库/contents/update.py?ref=master" -o update.py
+    "https://api.github.com/repos/组织/仓库/contents/deploy/update.py?ref=master" -o update.py
 内网 Gitea：
   curl -fsSL -H "Authorization: token 令牌" \
-    "https://你的gitea/api/v1/repos/组织/仓库/raw/update.py?ref=master" -o update.py
+    "https://你的gitea/api/v1/repos/组织/仓库/raw/deploy/update.py?ref=master" -o update.py
 
-切过来之后，旧的 update.sh / update.ps1 会被新版本覆盖删除。
-
-首次使用：把 update.py 和 update.config.json 两个文件拷到服务器上，直接运行
+首次使用：把 update.py 和 update.config.json 两个文件拷到服务器上（项目所在的目录），
+直接运行
 python3 update.py
 配置里还没有仓库地址时，脚本直接打开仓库配置页（内网 Gitea、GitLab、GitHub 或
 SSH 远端都可以）：↑↓ 选择、回车编辑，选「保存」后接着执行这次更新，不需要先手工
 编辑 JSON。
 之后每次运行都会先显示当前的仓库、分支、访问方式和部署目录，询问「是否需要修改
 仓库配置、账号等？」：回车按原配置更新，选 2 修改，Esc 或选 3 退出。
-  · 跳过这一问直接更新：python3 update.py --yes
-  · 只改配置不更新：python3 update.py --configure
+  · 跳过这一问直接更新：python3 QuizKit/deploy/update.py --yes
+  · 只改配置不更新：python3 QuizKit/deploy/update.py --configure
   · Windows 退回逐行提问（输入序号，回车默认 1）；Linux/macOS 上终端显示不正常时，
-    可用 TERM=dumb python3 update.py 同样退回逐行提问。
+    可用 TERM=dumb python3 QuizKit/deploy/update.py 同样退回逐行提问。
 配置文件会被写成权限 600。没有终端可问时（cron、管道等）从不询问：配置好了就直接
 更新，还没配置就报错并提示用 --configure，不会卡在提问上。
 仓库还没设置时 --dry-run 会直接拒绝，不会先问你再写配置（它承诺不改动任何文件）；
@@ -72,26 +95,27 @@ SSH 远端都可以）：↑↓ 选择、回车编辑，选「保存」后接着
     代价是令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），并且会
     短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 密钥没有这两个问题。
 
-令牌填错了：运行 python3 update.py，启动时那一问选「修改仓库与访问方式」（或直接
+令牌填错了：运行 python3 QuizKit/deploy/update.py，启动时那一问选「修改仓库与访问方式」（或直接
 --configure），在配置页选「访问令牌」→「输入新令牌」，再选「保存」。
   · 改用 SSH 部署密钥：把仓库地址改成 git@主机:组织/仓库.git，保存时令牌自动去掉。
   · 仍用 HTTPS 但改成公开仓库或凭据助手：选「访问令牌」→「清除已保存的令牌」；
     Windows 的逐行提问里则在令牌那一问输入 - 清除。
   · 地址改到另一台主机时，原来的令牌不会带过去，脚本会提示并重新问。
 拉取失败时报错里也会提示用 --configure 重新设置。也可以直接编辑
-update.config.json 的 source.token。
+QuizKit/deploy/update.config.json 的 source.token。更新时只有 source 这一节保留你的，
+其余设置跟随新版本。
 
 脚本会把输出里地址上的凭据遮成 ***@主机；拉取失败时会直接提示是分支名错还是
 凭据没配好，不会卡在密码输入上。
 
-之后每次更新，在原项目目录执行：
-python3 update.py
+之后每次更新，在项目所在的目录（~）执行：
+python3 QuizKit/deploy/update.py
 
 当前 AWS 迁移部署（项目名 quizkitaws）：
-python3 update.py --project quizkitaws
+python3 QuizKit/deploy/update.py --project quizkitaws
 
 Windows：
-python update.py
+python QuizKit\deploy\update.py
 
 脚本依次做这些事：
 1. 从仓库克隆新版本到临时目录。
@@ -99,21 +123,24 @@ python update.py
 3. 备份数据库、AI 加密密钥和部署配置到原目录下的 backups/update-*。
 4. 把整个项目完整复制一份到同级目录的 QuizKit.old，作为旧版本。
 5. 把新版本合并覆盖进原目录；.env、backups/ 和本地数据目录不会被动。
-6. 把脚本和你的配置归位到项目目录。
+6. 把脚本和你的配置归位到 deploy/（配置只保留你的 source，其余跟随新版本）。
 7. 只构建并更新 web，等待 web 的健康检查通过。
+8. 成功后删掉 deploy/ 之外的旧副本（见上面「脚本和配置放在哪」）。
 
 任何一步失败都会停下：备份没过关就不会动文件；切换后启动失败会自动把文件和
 镜像一起回滚到更新前。QuizKit.old 会一直保留，再次更新时旧的那份会改名成
 QuizKit.old.时间戳，脚本不会替你删除，确认不需要了请自行清理。
 
-还没有部署过的机器：同样只拷这两个文件，运行 python3 update.py，
-脚本会克隆仓库、建出项目目录并执行首次部署（生成随机数据库密码写入 .env）。
+还没有部署过的机器：同样只拷这两个文件，放在要建项目的目录（如 ~）运行
+python3 update.py，脚本会克隆仓库、建出 QuizKit/ 并执行首次部署
+（deploy/start.sh 生成随机数据库密码写入 QuizKit/.env），然后把自己和配置移进
+QuizKit/deploy/。
 
 想先看会做哪些操作而不改动任何东西：
-python3 update.py --dry-run
+python3 QuizKit/deploy/update.py --dry-run
 
 更新被中断、或想确认上次结果：
-python3 update.py --status
+python3 QuizKit/deploy/update.py --status
 
 若脚本提示找不到原服务，不要在新目录重新初始化。回到原部署目录，确认原 Compose
 项目名；若使用自定义 -f 文件或额外参数，请继续按原部署方式操作。
@@ -144,6 +171,19 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 
 五、本次更新
 
+V4.4：
+- 部署和运维脚本统一放到项目的 deploy/ 目录：update.py、update.config.json、
+  start.sh、start.ps1、enable-https.sh、compose.https.yaml、Caddyfile。
+  compose.yaml、Dockerfile、.env 仍在项目根目录。首次部署改为 ./deploy/start.sh，
+  以后更新运行 python3 QuizKit/deploy/update.py。
+- update.py 成功部署或更新后，把项目外（如 ~）和项目根目录里的 update.py、
+  update.config.json 移进 deploy/，并清掉根目录里旧位置的脚本；deploy/ 里只有空白
+  配置时沿用旧配置的仓库地址和令牌。升级步骤见第二节「从 V4.3 或更早的布局升级」。
+- 部署里的 update.config.json 更新时只保留你的仓库设置（source），其余设置跟随新版本，
+  不再停留在首次安装时的样子。
+- 覆盖更新包不再带 update.config.json，手动合并不会盖掉填好的仓库地址和令牌。
+- enable-https.sh 认得 V4.3 写在 .env 里的旧路径，重跑时改成 deploy/compose.https.yaml。
+
 V4.3：
 - update.py 的仓库配置改成终端里的选择界面（参照 Claude Code：圆角框、❯ 指针、
   底部按键提示，令牌输入显示成 •）；每次运行都会先列出当前的仓库、分支、访问
@@ -162,9 +202,9 @@ V4.3：
   Caddy 自动申请、续期证书，之后就能安装成应用。先在 AWS 安全组放行 TCP 80 和 443
   （来源 0.0.0.0/0），并给实例关联弹性 IP（否则停机再启动后 IP 会变、网址失效），
   更新完成后在 QuizKit 目录运行：
-      sh enable-https.sh
+      sh deploy/enable-https.sh
   先申请证书、从公网确认 443 能通，才把 8088 收回到本机；失败或中途按 Ctrl+C 都会
-  自动撤销，网站保持原样。sh enable-https.sh --off 可以关闭。详见 README「启用 HTTPS」。
+  自动撤销，网站保持原样。sh deploy/enable-https.sh --off 可以关闭。详见 README「启用 HTTPS」。
 - 用 HTTPS 访问时登录 Cookie 改名为 __Host-clarity_session，换到 HTTPS 网址后需要重新登录。
 
 V4.2：

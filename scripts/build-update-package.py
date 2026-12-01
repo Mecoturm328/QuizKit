@@ -13,15 +13,20 @@ ARCHIVE = OUT / f'QuizKit-{VERSION}-update.zip'
 TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
-    'update.py', 'update.config.json', '更新说明.txt', 'scripts/dev.mjs',
+    'deploy/update.py', '更新说明.txt', 'scripts/dev.mjs',
     'scripts/format.mjs', 'CLAUDE.md',
+    'deploy/start.sh', 'deploy/start.ps1',
     # HTTPS lives in its own compose file precisely because this package leaves
     # compose.yaml alone: the overlay, its Caddyfile and the switch all ship here.
-    'compose.https.yaml', 'Caddyfile', 'enable-https.sh',
+    'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh',
 ]
+# deploy/update.config.json is deliberately left out: in a deployment it holds
+# the operator's repository address and token, and the blank template would
+# overwrite them when this package is merged over the project by hand.
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
 PROTECTED = {'.env', '.data', '.qa-data', 'data', 'backups', 'node_modules',
-             'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'}
+             'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml',
+             'update.config.json'}
 
 def digest(data):
     return sha256(data).hexdigest()
@@ -63,6 +68,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
 with tempfile.TemporaryDirectory(prefix='quizkit-overlay-check-') as directory:
     target = Path(directory)
     sentinels = ['.env', 'compose.yaml', 'compose.override.yaml', '.data/master.key',
+                 'deploy/update.config.json',
                  '.data/postgres/PG_VERSION', 'data/master.key', 'backups/previous.dump',
                  'node_modules/local-placeholder']
     before = {}

@@ -6,7 +6,7 @@
 
 程序位于 `刷题/QuizKit/`。以下部署、开发和测试命令均在 `QuizKit` 目录内执行；从外层目录进入时先运行 `cd QuizKit`。
 
-源码、测试、导入模板和部署文件均保留。本地已有数据库及 AI 加密主密钥位于隐藏目录 `.data/`，请勿删除。覆盖更新包包含已构建的 `dist/`，不包含 `node_modules/`、本地数据和密钥。本地开发先执行 `pnpm install`；修改源码后执行 `pnpm build`。Docker 部署会自动安装依赖并构建，无需在宿主机安装。已有系统更新请优先阅读 `更新说明.txt`。`python3 update.py` 从 git 仓库取新版本并就地更新，保留原配置与持久卷；服务器需要 Python 3.8+ 和 git。
+源码、测试、导入模板和部署文件均保留。本地已有数据库及 AI 加密主密钥位于隐藏目录 `.data/`，请勿删除。覆盖更新包包含已构建的 `dist/`，不包含 `node_modules/`、本地数据和密钥。本地开发先执行 `pnpm install`；修改源码后执行 `pnpm build`。Docker 部署会自动安装依赖并构建，无需在宿主机安装。已有系统更新请优先阅读 `更新说明.txt`。`python3 deploy/update.py` 从 git 仓库取新版本并就地更新，保留原配置与持久卷；服务器需要 Python 3.8+ 和 git。所有部署和运维脚本（`update.py` 及其配置、`start.sh`/`start.ps1`、`enable-https.sh` 和 HTTPS 配置）都在项目的 `deploy/` 目录里；`compose.yaml`、`Dockerfile` 和 `.env` 仍在项目根目录。
 
 若迁移已经部署的 Docker 项目目录，请沿用原 Compose 项目名（通过 `COMPOSE_PROJECT_NAME` 或 `docker compose -p 原项目名`），以继续使用原有持久卷。
 
@@ -16,7 +16,7 @@
 
 | 包 | 生成命令 | 用途 |
 |---|---|---|
-| `release/QuizKit-<版本>-release.zip` | `python3 scripts/build-release-package.py` | 全新部署。含初始化部署脚本（`start.sh`、`start.ps1`、`compose.yaml`、`.env.example`、`Dockerfile`）和数据迁移脚本（`migration/`）。解压后 `cd QuizKit && ./start.sh` 即可 |
+| `release/QuizKit-<版本>-release.zip` | `python3 scripts/build-release-package.py` | 全新部署。含初始化部署脚本（`deploy/start.sh`、`deploy/start.ps1`、`compose.yaml`、`.env.example`、`Dockerfile`）和数据迁移脚本（`migration/`）。解压后 `cd QuizKit && ./deploy/start.sh` 即可 |
 | `update/QuizKit-<版本>-update.zip` | `python3 scripts/build-update-package.py` | 更新已有部署。**不含** `compose.yaml` 和 `.env`，覆盖时不会动原有部署配置和持久卷 |
 | `aws-migration/QuizKit-<版本>-aws-migration.zip` | `python3 scripts/build-migration-package.py` | 迁移到 AWS。按 `aws/` 和 `windows/` 分目录，配合 `migration/AWS迁移指南.md` |
 
@@ -31,20 +31,20 @@
 Windows：启动 Docker Desktop，使用 Linux 容器模式，在项目目录的 PowerShell 中执行：
 
 ```powershell
-.\start.ps1
+.\deploy\start.ps1
 ```
 
-`start.sh` 是 Linux/macOS 的 Shell 脚本，PowerShell 不能直接运行。Windows 脚本兼容 PowerShell 5.1+，首次启动自动生成随机数据库密码，已有 `.env` 会保留。如果当前执行策略禁止脚本，请使用下面的手动配置步骤，无需修改系统执行策略。
+`deploy/start.sh` 是 Linux/macOS 的 Shell 脚本，PowerShell 不能直接运行。Windows 脚本兼容 PowerShell 5.1+，首次启动自动生成随机数据库密码，已有 `.env` 会保留。如果当前执行策略禁止脚本，请使用下面的手动配置步骤，无需修改系统执行策略。
 
 Linux/macOS 在本目录执行：
 
 ```sh
-./start.sh
+./deploy/start.sh
 ```
 
 脚本首次启动会自动生成数据库密码并写入 `.env`，之后构建网站并启动 PostgreSQL。打开 **http://localhost:8088**，创建你的账号。没有默认生产账号；每个新账号会获得三套共 16 道示例题。
 
-Windows 手动启动（也适用于还没有 `start.ps1` 的旧项目副本）：
+Windows 手动启动（也适用于还没有 `deploy/start.ps1` 的旧项目副本）：
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -83,7 +83,7 @@ docker compose logs -f web
 服务器有公网 IP 时，在 QuizKit 目录运行：
 
 ```sh
-sh enable-https.sh
+sh deploy/enable-https.sh
 ```
 
 它会查出本机公网 IP（向 `checkip.amazonaws.com` 查询，查不到时用 `api.ipify.org`），用免费的 `公网IP.sslip.io` 当域名——这个域名不用注册，天然解析到这个 IP——然后在 web 前面启动一个 Caddy 自动申请并续期证书。完成后用 `https://公网IP.sslip.io` 访问，浏览器才会出现「安装应用」。
@@ -91,13 +91,13 @@ sh enable-https.sh
 运行前先做两件事：
 
 - **AWS 安全组 / 服务器防火墙放行 TCP 80 和 443 入站，来源 0.0.0.0/0。** 证书机构要从公网访问它们来验证域名，地址不固定，不能只放行自己的 IP；访问者走 443，只放行 80 时证书照样能签发，但谁也打不开。
-- **EC2 上给实例关联一个弹性 IP（Elastic IP）。** `IP.sslip.io` 这个网址绑定的是 IP；EC2 自动分配的公网 IP 在实例停止再启动后会变，网址随之失效。没有弹性 IP、IP 变了的话，SSH 登录后重新运行 `sh enable-https.sh`，换成新网址（已安装的应用要重新安装）。
+- **EC2 上给实例关联一个弹性 IP（Elastic IP）。** `IP.sslip.io` 这个网址绑定的是 IP；EC2 自动分配的公网 IP 在实例停止再启动后会变，网址随之失效。没有弹性 IP、IP 变了的话，SSH 登录后重新运行 `sh deploy/enable-https.sh`，换成新网址（已安装的应用要重新安装）。
 
 ```sh
-sh enable-https.sh 203.0.113.5         # 指定公网 IP（自动查询不准时）
-sh enable-https.sh quiz.example.com    # 用自己的域名，需先解析到这台服务器
-sh enable-https.sh -p quizkitaws       # 原部署用了 docker compose -p 名字
-sh enable-https.sh --off               # 关闭，恢复 http://IP:端口
+sh deploy/enable-https.sh 203.0.113.5         # 指定公网 IP（自动查询不准时）
+sh deploy/enable-https.sh quiz.example.com    # 用自己的域名，需先解析到这台服务器
+sh deploy/enable-https.sh -p quizkitaws       # 原部署用了 docker compose -p 名字
+sh deploy/enable-https.sh --off               # 关闭，恢复 http://IP:端口
 ```
 
 切换分两步，中途失败不会让网站打不开：
@@ -105,9 +105,9 @@ sh enable-https.sh --off               # 关闭，恢复 http://IP:端口
 1. 先只启动 Caddy 申请证书，web 不动，原来的 `http://IP:8088` 照常可用。最多等 3 分钟，拿不到证书就撤掉 Caddy、把 `.env` 原样还原，并打印 Caddy 的日志——多半是安全组没放行。证书拿到后再从公网访问一次 `https://域名`，确认 443 真的通；服务器所在网络不支持访问自己的公网 IP 时（常见于家用路由器），脚本会请你用手机流量打开网址确认，加了 `-y` 时则直接按失败撤销。
 2. 都通过后，web 改用 Secure Cookie 和 HSTS，端口收回到 `127.0.0.1`。此后 `http://IP:8088` 只对服务器本机开放，安全组里原来的 8088 规则可以删掉；直接访问 `http://IP` 会跳到 HTTPS 域名。
 
-脚本只改 `.env` 的 `COMPOSE_FILE`、`SITE_DOMAIN`、`BIND_ADDRESS`（原值记在 `BIND_ADDRESS_BEFORE_HTTPS`，`--off` 时还原），改前备份到 `backups/`；只重建 web 和 caddy，不碰数据库容器，不删任何卷。HTTPS 的配置在单独的 `compose.https.yaml` 和 `Caddyfile` 里，通过 `.env` 的 `COMPOSE_FILE` 生效，所以之后 `docker compose`、`start.sh`、`update.py` 都会自动带上它，不需要每次加 `-f`。注意设了 `COMPOSE_FILE` 后 Compose 不再自动读取 `compose.override.yaml`：启用时已有的覆盖文件会被一并写进去，之后新建的需要自己加进 `COMPOSE_FILE`。
+脚本只改 `.env` 的 `COMPOSE_FILE`、`SITE_DOMAIN`、`BIND_ADDRESS`（原值记在 `BIND_ADDRESS_BEFORE_HTTPS`，`--off` 时还原），改前备份到 `backups/`；只重建 web 和 caddy，不碰数据库容器，不删任何卷。HTTPS 的配置在单独的 `deploy/compose.https.yaml` 和 `deploy/Caddyfile` 里，通过 `.env` 的 `COMPOSE_FILE`（`compose.yaml:deploy/compose.https.yaml`）生效，所以之后 `docker compose`、`deploy/start.sh`、`deploy/update.py` 都会自动带上它，不需要每次加 `-f`。注意设了 `COMPOSE_FILE` 后 Compose 不再自动读取 `compose.override.yaml`：启用时已有的覆盖文件会被一并写进去，之后新建的需要自己加进 `COMPOSE_FILE`。
 
-Ctrl+C 或 SSH 断线打断脚本时会自动撤销；万一上次运行被强行杀掉、停在了半路，再运行一次 `sh enable-https.sh`（或 `--off`）会先把它恢复原状。`--off` 之后如果之前删掉了安全组的 8088 规则，要把它加回来。
+Ctrl+C 或 SSH 断线打断脚本时会自动撤销；万一上次运行被强行杀掉、停在了半路，再运行一次 `sh deploy/enable-https.sh`（或 `--off`）会先把它恢复原状。`--off` 之后如果之前删掉了安全组的 8088 规则，要把它加回来。
 
 换了网址需要重新登录一次。HTTPS 下会话 Cookie 改名为 `__Host-clarity_session`：`sslip.io` 不在公共后缀列表里，别人的 `某IP.sslip.io` 网站理论上能给整个 `sslip.io` 种 Cookie，带这个前缀的 Cookie 只能由本站自己设置。`sslip.io` 的网址毕竟和陌生人共用一个上级域名，长期使用更推荐自己的域名。证书和 ACME 账号存在 `caddy_data` 卷里，重建容器不会重新申请。只支持 Linux/macOS 服务器；家里没有公网 IP 的电脑用不了这种方式。
 
@@ -201,19 +201,44 @@ AI 整理时会向配置的服务商发送提取后的文档文字；AI 评分�
 
 `update.py` 从 git 仓库取新版本并就地更新。它只依赖自己和 `update.config.json`，**不要求原部署里已经有这个脚本**，所以旧版本的部署也能直接切过来。服务器需要 Python 3.8+ 和 git。
 
+部署好之后，脚本和配置都在项目的 `deploy/` 目录里，以后一律这样运行（在项目所在的目录下，比如 `~`）：
+
+```bash
+python3 QuizKit/deploy/update.py
+```
+
+### 脚本和配置放在哪
+
+- **初次部署**：把 `update.py` 和 `update.config.json` 放在**项目所在的目录**（比如 `~`，项目会建在 `~/QuizKit`），运行 `python3 update.py`。部署成功后，这两个文件会被**移进** `QuizKit/deploy/`，外面不再留副本（配置里可能有令牌，少一份副本就少一处泄露）。
+- **从旧布局升级**：V4.3 及以前，脚本和配置放在项目根目录（`QuizKit/update.py`），外面通常还留着一份（`~/update.py`）。新版本第一次运行成功后，会把配置搬进 `deploy/`，并删掉项目根目录和外面的旧副本；根目录里旧的 `start.sh`、`start.ps1`、`enable-https.sh`、`compose.https.yaml`、`Caddyfile` 和更早的 `update.sh`、`update.ps1` 也一并清掉（`deploy/` 里有新的才删；被删的文件都还在 `QuizKit.old` 快照里）。`deploy/` 里只有仓库自带的空白配置时，脚本会沿用旧配置里的仓库地址和令牌，不用重新填。
+- `.env` 还引用着根目录的 `compose.https.yaml`（V4.3 时启用过 HTTPS）时，根目录这几个文件先不删，免得 Caddy 找不到配置；运行一次 `sh deploy/enable-https.sh`（它会把引用改成 `deploy/compose.https.yaml`），下次更新就会清掉。
+- 项目外面如果放着**别的部署**的 `update.py` 和配置（配置里的 `target.directory` 不是这个项目），不会动它们。
+- 只有更新或初次部署**成功**之后才搬和删；失败、回滚和 `--dry-run` 都不动这些文件。
+
+服务器上现在的样子（例如 `~/update.py` 是旧版本脚本）升级到这一版：
+
+```bash
+python3 update.py                       # 在 ~ 下：旧脚本把新版本拉下来（会多出 QuizKit/deploy/）
+python3 QuizKit/deploy/update.py --yes  # 新脚本：沿用旧配置，再更新一次，并把旧副本收拾干净
+```
+
+第二步也可以留到下次更新时再做，效果一样。之前是用 `sudo` 运行的（配置文件因此属于 root、权限 600），两步都照样加 `sudo`，否则读不了旧配置——脚本会直接这样提示。
+
+手动合并过覆盖更新包的部署，`deploy/` 里只有 `update.py` 没有配置：运行 `python3 QuizKit/deploy/update.py` 时会沿用项目根目录（或上一级）的旧配置，成功后同样搬进 `deploy/`。
+
 ### 原部署里还没有这个脚本时怎么升级
 
-旧版本用的是 `update.sh` / `update.ps1`，目录里没有 `update.py`。把这两个文件放进原部署目录即可，一次性操作，之后就都在那儿了。
+旧版本用的是 `update.sh` / `update.ps1`，目录里没有 `update.py`。把 `update.py` 和 `update.config.json` 两个文件放进项目所在的目录（`~`，与 `QuizKit` 同级）运行一次即可，之后它们就在 `QuizKit/deploy/` 里了。
 
 **仓库是私有的，所以不能用 `raw.githubusercontent.com` 直接下载**（私有仓库会返回 404）。三种办法，按省事程度排：
 
 从本机传过去，服务器上不留任何令牌：
 
 ```bash
-scp update.py update.config.json 服务器:~/QuizKit/
+scp deploy/update.py deploy/update.config.json 服务器:~/
 ```
 
-或者从任一分发包里取出这两个文件——三个包都带，解压后拷进去即可。
+或者从发布包或迁移包里取出 `deploy/` 下的这两个文件（覆盖更新包只带 `update.py`，不带空白配置，免得手动合并时盖掉你填好的那份）。
 
 或者用带令牌的 API 下载（GitHub 私有仓库必须走 API，不能用 raw 域名）：
 
@@ -221,7 +246,7 @@ scp update.py update.config.json 服务器:~/QuizKit/
 TOKEN=你的访问令牌
 for f in update.py update.config.json; do
   curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-    "https://api.github.com/repos/Mecoturm328/QuizKit/contents/$f?ref=master" -o "$f"
+    "https://api.github.com/repos/Mecoturm328/QuizKit/contents/deploy/$f?ref=master" -o "$f"
 done
 ```
 
@@ -229,12 +254,12 @@ done
 
 ```bash
 curl -fsSL -H "Authorization: token $TOKEN" \
-  "https://你的gitea/api/v1/repos/组织/仓库/raw/update.py?ref=master" -o update.py
+  "https://你的gitea/api/v1/repos/组织/仓库/raw/deploy/update.py?ref=master" -o update.py
 ```
 
 ### 第一次运行：直接问你仓库在哪
 
-两个文件就位后直接运行，不需要先编辑 JSON：
+两个文件就位后直接运行，不需要先编辑 JSON（已部署过的项目里是 `python3 QuizKit/deploy/update.py`）：
 
 ```bash
 python3 update.py
@@ -261,9 +286,9 @@ python3 update.py
 
 回车就按原配置更新；选 2 进入配置页，保存后回到这一页再确认一次；Esc 或选 3 直接退出，不做任何事。按键：↑↓ 或 Tab 选择、数字键直接选、Enter 确认、Esc 返回；输入框里 ←→ 移动、Home/End、Ctrl+U 清空。
 
-- 想跳过这一问直接更新：`python3 update.py --yes`。
-- 只想改配置不更新：`python3 update.py --configure`。
-- **Windows** 没有这套终端界面，会退回逐行提问，问题和选项相同（输入序号，回车默认 1）。在 Linux/macOS 上终端显示不正常时，可以用 `TERM=dumb python3 update.py` 同样退回逐行提问。
+- 想跳过这一问直接更新：`python3 QuizKit/deploy/update.py --yes`。
+- 只想改配置不更新：`python3 QuizKit/deploy/update.py --configure`。
+- **Windows** 没有这套终端界面，会退回逐行提问，问题和选项相同（输入序号，回车默认 1）。在 Linux/macOS 上终端显示不正常时，可以用 `TERM=dumb python3 QuizKit/deploy/update.py` 同样退回逐行提问。
 - 没有终端可问时（cron、provisioning 脚本、管道）**从不询问**：配置好了就直接更新；还没配置就报错并告诉你运行 `--configure`，不会卡在提问上。
 
 配置文件会被写成权限 600。
@@ -289,29 +314,29 @@ ssh -T git@github.com                # 确认能连上
 
 代价有两条，脚本会在问之前讲清楚：令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），而且会短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 部署密钥没有这两个问题。
 
-**令牌填错了**：运行 `python3 update.py`，在启动时那一问选「修改仓库与访问方式」（或直接 `--configure`），在配置页选「访问令牌」→「输入新令牌」，输入后选「保存」。拉取失败时脚本的报错里也会提示用 `--configure` 重新设置。
+**令牌填错了**：运行 `python3 QuizKit/deploy/update.py`，在启动时那一问选「修改仓库与访问方式」（或直接 `--configure`），在配置页选「访问令牌」→「输入新令牌」，输入后选「保存」。拉取失败时脚本的报错里也会提示用 `--configure` 重新设置。
 
 - 想改用 SSH 部署密钥：把「仓库地址」改成 `git@主机:组织/仓库.git`。保存时令牌自动去掉，SSH 地址下也不再显示令牌一项。
 - 仍用 HTTPS，但仓库改成公开的或交给凭据助手：在配置页选「访问令牌」→「清除已保存的令牌」。逐行提问模式（Windows）里则是在令牌那一问输入一个 `-`；留空只会保留旧令牌。
 - 把地址改到另一台主机时，原来的令牌不会带过去（令牌是那台主机发的），脚本会提示并重新问。同一台主机上换仓库则可以回车保留。
 
-也可以直接编辑 `update.config.json` 的 `source.token`，它就是一份普通 JSON，权限 600。
+也可以直接编辑 `QuizKit/deploy/update.config.json` 的 `source.token`，它就是一份普通 JSON，权限 600。更新时只有 `source` 这一节保留你的，其余设置跟随新版本。
 
 拉取失败时脚本会直接提示是分支名错还是凭据没配好，不会卡在密码输入上。
 
 确认一遍不会动任何东西：
 
 ```bash
-python3 update.py --dry-run --project quizkitaws
+python3 QuizKit/deploy/update.py --dry-run --project quizkitaws
 ```
 
 没问题就正式执行（原来没用 `-p` 指定项目名就去掉该参数）：
 
 ```bash
-python3 update.py --project quizkitaws
+python3 QuizKit/deploy/update.py --project quizkitaws
 ```
 
-切过来之后旧的 `update.sh` / `update.ps1` 会被新版本覆盖删除，以后只用 `python3 update.py`。
+切过来之后旧的 `update.sh` / `update.ps1` 会在更新成功后删掉，以后只用 `python3 QuizKit/deploy/update.py`。
 
 ### 每次更新做了什么
 
@@ -320,22 +345,23 @@ python3 update.py --project quizkitaws
 3. 备份数据库、AI 加密主密钥和部署配置到 `backups/update-*`。
 4. 把整个项目完整复制成同级目录的 `QuizKit.old`。
 5. 合并覆盖新版本；`.env`、`backups/` 和本地数据目录不会被动。
-6. 把脚本和你的配置归位到项目目录。
+6. 把脚本和你的配置归位到 `deploy/`（配置只保留你的仓库设置，其余跟随新版本）。
 7. 只构建并更新 web，等待健康检查通过。
+8. 成功后删掉 `deploy/` 之外的旧副本（见「脚本和配置放在哪」）。
 
 备份没通过校验就不会动文件；切换后启动失败会把文件和镜像一起回滚。`QuizKit.old` 始终保留，再次更新时旧的那份改名为 `QuizKit.old.时间戳`，脚本不会替你删除——它是整个项目的完整副本，注意磁盘空间。
 
 ### 其他命令
 
 ```bash
-python3 update.py --status
+python3 QuizKit/deploy/update.py --status
 ```
 
 报告上次运行的结果。更新被中断时用它确认停在哪一步。
 
 ### 初次部署
 
-还没有部署过的机器同样只拷这两个文件，直接运行 `python3 update.py`：脚本先问仓库地址，再克隆仓库、建出项目目录并执行首次部署（生成随机数据库密码写入 `.env`），最后把自己和配置放进项目目录。
+还没有部署过的机器同样只拷这两个文件，放在要建项目的目录（比如 `~`）里直接运行 `python3 update.py`：脚本先问仓库地址，再克隆仓库、建出 `QuizKit/` 并执行首次部署（`deploy/start.sh` 生成随机数据库密码写入 `QuizKit/.env`），最后把自己和配置移进 `QuizKit/deploy/`，并告诉你以后怎么运行。
 
 ## 数据持久化、更新与备份
 
@@ -425,7 +451,7 @@ compose.yaml        网站 + PostgreSQL 编排
 
 ## 本地地址与端口排查
 
-Docker 默认地址已调整为 **http://localhost:8088**。如有旧 `.env`，将其中 `APP_PORT` 改为 `8088` 后重新运行 `./start.sh`。启动脚本会检测常见端口占用，并根据容器实际映射输出访问地址。
+Docker 默认地址已调整为 **http://localhost:8088**。如有旧 `.env`，将其中 `APP_PORT` 改为 `8088` 后重新运行 `./deploy/start.sh`。启动脚本会检测常见端口占用，并根据容器实际映射输出访问地址。
 
 如果打开首页只看到 `{"message":"请先登录。"}`，可能访问的是另一个服务：本机原 8080 端口曾由 Java 程序占用。QuizKit 的 `/` 应返回带有 QuizKit 标题的 HTML，只有 `/api/me` 等数据接口在未登录时返回 401。不要为此关闭账号验证或停止不相关的进程。
 
@@ -497,7 +523,7 @@ Word 参考图必须放在答案区；题干图片暂不支持规则导入。若
 
 **浏览器只对 HTTPS 站点（以及本机 localhost）提供安装入口。** 用 `http://IP:端口` 访问时，Chrome 不会触发安装事件，菜单里也没有「安装应用」——这是浏览器的规定，和版本无关：在本机用无界面 Chrome 实测，同一份构建在 localhost 上安装检查全部通过，换成普通 HTTP 地址就报 `not-from-secure-origin`。这种情况下「偏好设置 → 安装到设备」会直接说明当前是 HTTP 访问，并给出 HTTP 下还能用的办法（电脑版 Chrome 的「创建快捷方式」并勾选「在窗口中打开」、手机的「添加到主屏幕」），这些只是网页快捷方式，不能离线使用。
 
-要真正安装，需要给站点配置 HTTPS：有公网 IP 的服务器上运行 `sh enable-https.sh` 即可，见「Docker 部署 → 启用 HTTPS」。
+要真正安装，需要给站点配置 HTTPS：有公网 IP 的服务器上运行 `sh deploy/enable-https.sh` 即可，见「Docker 部署 → 启用 HTTPS」。
 
 离线时打开已安装的应用会显示上次缓存的界面；题目、作答和统计始终来自服务器，不会使用缓存的旧数据。
 
@@ -597,4 +623,4 @@ Windows 导出脚本：`migration/Export-QuizKitMigration.ps1`；AWS 恢复脚�
 - 题干图片修改纳入内容版本与掌握状态重置；历史作答、收藏和错题保留。
 - 已验证真实 DOCX 提取和图片位置、错误格式修正、保存/练习/编辑/导出、账号隔离、AI 多模态消息与 UUID 回退；17 项真实 PostgreSQL 集成检查通过。浏览器验证旧题库打开/提交、Word 上传入库、替换图片保存、390px 手机图片显示且无横向溢出。开发机未执行真实 Docker 构建，本包不宣称已在用户 AWS 上更新。
 
-当前 AWS 项目更新：在原 ~/QuizKit 执行 `python3 update.py --project quizkitaws`。原部署里还没有这个脚本时，先按「用 update.py 更新」一节把它放进去，是一次性操作。
+当前 AWS 项目更新：在 `~` 执行 `python3 QuizKit/deploy/update.py --project quizkitaws`。原部署里还没有这个脚本时，先按「用 update.py 更新」一节把它放进去，是一次性操作。

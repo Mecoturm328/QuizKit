@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 set -eu
-cd "$(dirname "$0")"
+# 脚本放在 deploy/ 里，但 compose.yaml 和 .env 在项目根目录。
+cd "$(dirname "$0")/.."
 if ! command -v docker >/dev/null 2>&1; then
   echo '请先安装 Docker Engine 或 Docker Desktop，再运行本脚本。' >&2
   exit 1
@@ -42,5 +43,5 @@ if [ -n "$site_domain" ] && docker compose ps -q caddy 2>/dev/null | grep -q .; 
   echo "QuizKit 地址：https://${site_domain}（服务器本机可用 http://localhost:${actual_port} 检查；首次启动请等待数据库健康检查通过）。"
 else
   echo "QuizKit 地址：http://localhost:${actual_port}（首次启动请等待数据库健康检查通过）。"
-  echo '在公网服务器上可运行 sh enable-https.sh 一键启用 HTTPS（自动证书，可安装成应用）。'
+  echo '在公网服务器上可运行 sh deploy/enable-https.sh 一键启用 HTTPS（自动证书，可安装成应用）。'
 fi

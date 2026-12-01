@@ -20,7 +20,7 @@ import { answerImageSchema, gradingContent } from './grading-rubric.mjs';
 import { parseQuestionText } from './text-import.mjs';
 export const app = express();
 app.disable('x-powered-by');
-// 经由 compose.https.yaml 的 Caddy 访问时，请求都来自代理；TRUST_PROXY 是信任的跳数（或 Express
+// 经由 deploy/compose.https.yaml 的 Caddy 访问时，请求都来自代理；TRUST_PROXY 是信任的跳数（或 Express
 // 认得的地址列表），否则登录限流会把所有访客当成同一个 IP。不要设成 true：那样任何人都能伪造来源。
 const trustProxy = process.env.TRUST_PROXY?.trim();
 if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);

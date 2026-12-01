@@ -131,13 +131,18 @@ async function sandbox(t) {
   });
   await writeFile(path.join(repo, 'compose.yaml'), 'services: {}\n# new\n');
   await writeFile(path.join(repo, 'server', 'app.mjs'), '// new version\n');
-  await writeFile(path.join(repo, 'start.sh'), '#!/bin/sh\necho started\n');
-  await chmod(path.join(repo, 'start.sh'), 0o755);
-  await copyFile(path.join(REPO, 'update.py'), path.join(repo, 'update.py'));
-  // The repository's own config must never win over the operator's.
-  await writeFile(path.join(repo, 'update.config.json'), JSON.stringify({
-    name: 'FROM-REPO'
-  }));
+  await mkdir(path.join(repo, 'deploy'));
+  await writeFile(path.join(repo, 'deploy', 'start.sh'), '#!/bin/sh\necho started\n');
+  await chmod(path.join(repo, 'deploy', 'start.sh'), 0o755);
+  for (const name of ['start.ps1', 'enable-https.sh', 'compose.https.yaml', 'Caddyfile']) {
+    await writeFile(path.join(repo, 'deploy', name), `# ${name} from the new version\n`);
+  }
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(repo, 'deploy', 'update.py'));
+  // The repository's own config is a blank template: its source must never win
+  // over the operator's, while its other settings follow the new version.
+  const template = JSON.parse(await readFile(path.join(REPO, 'deploy', 'update.config.json'), 'utf8'));
+  template.messages.finished = 'FROM-REPO：更新完成。';
+  await writeFile(path.join(repo, 'deploy', 'update.config.json'), JSON.stringify(template, null, 2));
   const bin = path.join(base, 'fakebin');
   await mkdir(bin);
   for (const [name, body] of [['docker', FAKE_DOCKER], ['git', FAKE_GIT]]) {
@@ -153,7 +158,7 @@ async function sandbox(t) {
   };
 }
 async function config(place, overrides = {}) {
-  const text = await readFile(path.join(REPO, 'update.config.json'), 'utf8');
+  const text = await readFile(path.join(REPO, 'deploy', 'update.config.json'), 'utf8');
   const value = JSON.parse(text);
   value.source = {
     url: 'https://git.example.invalid/team/quizkit.git',
@@ -161,10 +166,10 @@ async function config(place, overrides = {}) {
     subdirectory: ''
   };
   value.target = {
-    directory: 'deploy'
+    directory: 'site'
   };
   value.firstDeploy = {
-    command: ['sh', './start.sh']
+    command: ['sh', './deploy/start.sh']
   };
   return JSON.stringify({
     ...value,
@@ -172,9 +177,9 @@ async function config(place, overrides = {}) {
   }, null, 2);
 }
 
-// An existing deployment: the script lives inside it, as it does after 归位.
+// An existing deployment: the script lives in its deploy/, as it does after 归位.
 async function existingDeployment(place, overrides = {}) {
-  const target = path.join(place.base, 'deploy');
+  const target = path.join(place.base, 'site');
   await mkdir(path.join(target, 'server'), {
     recursive: true
   });
@@ -185,16 +190,22 @@ async function existingDeployment(place, overrides = {}) {
   await writeFile(path.join(target, '.env'), 'POSTGRES_PASSWORD=keep-me\n');
   await writeFile(path.join(target, 'backups', 'earlier.txt'), 'previous backup\n');
   await writeFile(path.join(target, '.data', 'master.key'), 'local-key\n');
-  await copyFile(path.join(REPO, 'update.py'), path.join(target, 'update.py'));
-  await writeFile(path.join(target, 'update.config.json'), await config(place, overrides));
+  await mkdir(path.join(target, 'deploy'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'deploy', 'update.py'));
+  await writeFile(path.join(target, 'deploy', 'update.config.json'), await config(place, overrides));
   return target;
 }
 
 // A bare machine: only the two files, no deployment yet.
 async function bareMachine(place, overrides = {}) {
-  await copyFile(path.join(REPO, 'update.py'), path.join(place.base, 'update.py'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(place.base, 'update.py'));
   await writeFile(path.join(place.base, 'update.config.json'), await config(place, overrides));
   return place.base;
+}
+// Where to run update.py from: a deployment's deploy/, or the folder itself
+// (a bare machine, or an older layout that kept the script in the project root).
+function scriptDir(where) {
+  return existsSync(path.join(where, 'deploy', 'update.py')) && !existsSync(path.join(where, 'update.py')) ? path.join(where, 'deploy') : where;
 }
 function run(place, where, {
   args = [],
@@ -202,8 +213,8 @@ function run(place, where, {
   stdin
 } = {}) {
   return new Promise(resolve => {
-    const child = spawn('python3', [path.join(where, 'update.py'), ...args], {
-      cwd: where,
+    const child = spawn('python3', [path.join(scriptDir(where), 'update.py'), ...args], {
+      cwd: scriptDir(where),
       env: {
         ...process.env,
         PATH: place.bin + path.delimiter + process.env.PATH,
@@ -260,8 +271,8 @@ sys.exit(child.wait())
 `;
 function runOnTerminal(place, where, answers, args = []) {
   return new Promise(resolve => {
-    const child = spawn('python3', ['-c', PTY_HELPER, where, answers, ...args], {
-      cwd: where,
+    const child = spawn('python3', ['-c', PTY_HELPER, scriptDir(where), answers, ...args], {
+      cwd: scriptDir(where),
       env: {
         ...process.env,
         PATH: place.bin + path.delimiter + process.env.PATH,
@@ -346,8 +357,8 @@ const ESC = '\u001b';
 const DOWN = ESC + '[B';
 function runTui(place, where, steps, args = []) {
   return new Promise(resolve => {
-    const child = spawn('python3', ['-c', TUI_DRIVER, where, JSON.stringify(steps), ...args], {
-      cwd: where,
+    const child = spawn('python3', ['-c', TUI_DRIVER, scriptDir(where), JSON.stringify(steps), ...args], {
+      cwd: scriptDir(where),
       env: {
         ...process.env,
         PATH: place.bin + path.delimiter + process.env.PATH,
@@ -367,7 +378,7 @@ function runTui(place, where, steps, args = []) {
   });
 }
 async function savedSource(target) {
-  return JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8')).source;
+  return JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8')).source;
 }
 async function calls(place) {
   if (!existsSync(place.log)) return [];
@@ -383,8 +394,8 @@ test('更新：整个项目先留一份 .old，再合并新版本', async t => {
   const target = await existingDeployment(place);
   const result = await run(place, target);
   assert.equal(result.code, 0, result.output);
-  const snapshot = path.join(place.base, 'deploy.old');
-  assert.ok(existsSync(snapshot), '必须在同级目录留下 deploy.old');
+  const snapshot = path.join(place.base, 'site.old');
+  assert.ok(existsSync(snapshot), '必须在同级目录留下 site.old');
   assert.equal(await readFile(path.join(snapshot, 'server', 'app.mjs'), 'utf8'), '// old version\n', '.old 里必须是旧版本的源码');
   assert.equal(await readFile(path.join(target, 'server', 'app.mjs'), 'utf8'), '// new version\n', '部署目录里必须是新版本');
   assert.equal((await journal(place)).state, 'complete');
@@ -396,7 +407,7 @@ test('更新：.env、backups 和本地数据目录不被覆盖，也不进 .old
   assert.equal(await readFile(path.join(target, '.env'), 'utf8'), 'POSTGRES_PASSWORD=keep-me\n', '.env 必须原样保留');
   assert.ok(existsSync(path.join(target, 'backups', 'earlier.txt')), '原有备份不得被清掉');
   assert.equal(await readFile(path.join(target, '.data', 'master.key'), 'utf8'), 'local-key\n', '本地数据目录不得被仓库内容覆盖');
-  const snapshot = path.join(place.base, 'deploy.old');
+  const snapshot = path.join(place.base, 'site.old');
   assert.ok(existsSync(path.join(snapshot, '.env')), '.env 需要进快照，否则快照无法独立回滚');
   assert.ok(!existsSync(path.join(snapshot, 'backups')), 'backups 不必进快照，避免快照无限增大');
   assert.ok(!existsSync(path.join(snapshot, '.data')), '本地数据目录不必进快照');
@@ -404,25 +415,31 @@ test('更新：.env、backups 和本地数据目录不被覆盖，也不进 .old
 test('更新：已有的 .old 改名保留，不会被悄悄删掉', async t => {
   const place = await sandbox(t);
   const target = await existingDeployment(place);
-  const snapshot = path.join(place.base, 'deploy.old');
+  const snapshot = path.join(place.base, 'site.old');
   await mkdir(snapshot);
   await writeFile(path.join(snapshot, 'marker.txt'), 'an even older version\n');
   const result = await run(place, target);
   assert.equal(result.code, 0, result.output);
-  const siblings = (await readdir(place.base)).filter(name => name.startsWith('deploy.old'));
+  const siblings = (await readdir(place.base)).filter(name => name.startsWith('site.old'));
   assert.ok(siblings.length >= 2, '旧快照应被改名保留：' + siblings.join(', '));
-  const retired = siblings.find(name => name !== 'deploy.old');
+  const retired = siblings.find(name => name !== 'site.old');
   assert.equal(await readFile(path.join(place.base, retired, 'marker.txt'), 'utf8'), 'an even older version\n');
 });
-test('更新：跑完把脚本和“操作者的”配置归位，仓库里的配置不得覆盖它', async t => {
+test('更新：跑完把脚本和配置归位到 deploy/：仓库地址保留操作者的，其余设置跟随新版本', async t => {
   const place = await sandbox(t);
   const target = await existingDeployment(place);
-  await run(place, target);
-  const placed = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
-  assert.equal(placed.name, 'QuizKit', '仓库自带的 update.config.json 不能覆盖服务器上的那份');
-  assert.ok(placed.source.url.includes('git.example.invalid'), '必须保留操作者填的仓库地址');
-  assert.ok(existsSync(path.join(target, 'update.py')));
-  const mode = (await stat(path.join(target, 'update.config.json'))).mode & 0o777;
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  const placed = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
+  assert.ok(placed.source.url.includes('git.example.invalid'), '必须保留操作者填的仓库地址，仓库里的空模板不能盖掉它');
+  assert.equal(placed.messages.finished, 'FROM-REPO：更新完成。', '其余设置要跟随新版本，否则会永远停在首次安装时的版本');
+  assert.equal(placed.target.directory, 'site', '操作者的目录名要保留');
+  assert.ok(existsSync(path.join(target, 'deploy', 'update.py')));
+  assert.ok(!existsSync(path.join(target, 'update.py')), '根目录不该再有脚本');
+  // 快照里有旧版本的脚本，但不放带凭据的配置。
+  assert.ok(existsSync(path.join(place.base, 'site.old', 'deploy', 'update.py')));
+  assert.ok(!existsSync(path.join(place.base, 'site.old', 'deploy', 'update.config.json')), '带令牌的配置不进快照');
+  const mode = (await stat(path.join(target, 'deploy', 'update.config.json'))).mode & 0o777;
   assert.equal(mode, 0o600, '配置里可能有凭据，权限必须是 600');
 });
 test('初次部署：只要脚本和配置两个文件，就能建出部署并启动', async t => {
@@ -430,19 +447,23 @@ test('初次部署：只要脚本和配置两个文件，就能建出部署并�
   const where = await bareMachine(place);
   const result = await run(place, where);
   assert.equal(result.code, 0, result.output);
-  const target = path.join(place.base, 'deploy');
+  const target = path.join(place.base, 'site');
   assert.ok(existsSync(path.join(target, 'compose.yaml')), '应当建出部署目录');
-  assert.ok(existsSync(path.join(target, 'update.py')), '脚本应当归位到部署目录');
-  // 仓库里自带一份 update.config.json；归位必须用操作者那份盖掉它，
+  assert.ok(existsSync(path.join(target, 'deploy', 'update.py')), '脚本应当归位到部署目录的 deploy/');
+  // 仓库里自带一份空白的 deploy/update.config.json；归位必须带上操作者填的仓库地址，
   // 否则下次运行就丢了仓库地址和凭据。
-  const placed = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
-  assert.equal(placed.name, 'QuizKit', '仓库自带的配置不能留在部署目录里');
+  const placed = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.ok(placed.source.url.includes('git.example.invalid'), '必须保留操作者填的仓库地址');
+  assert.equal((await stat(path.join(target, 'deploy', 'update.config.json'))).mode & 0o777, 0o600);
+  // 用户要的是「移到」：项目外面那两个文件不再留着。
+  assert.ok(!existsSync(path.join(place.base, 'update.py')), '外层的 update.py 应当移进 deploy/');
+  assert.ok(!existsSync(path.join(place.base, 'update.config.json')), '外层的配置（可能带令牌）应当移进 deploy/');
+  assert.match(result.output, /python3 .*site\/deploy\/update\.py/, '要告诉用户以后怎么运行');
   assert.match(result.output, /初次部署/);
   const lines = await calls(place);
   assert.ok(lines.some(line => line.startsWith('git clone')), '必须从仓库拉取源码');
   assert.ok(!lines.some(line => line.includes('pg_dump')), '初次部署没有旧数据库可备份');
-  assert.ok(!existsSync(path.join(place.base, 'deploy.old')), '初次部署不该产生 .old');
+  assert.ok(!existsSync(path.join(place.base, 'site.old')), '初次部署不该产生 .old');
   assert.equal((await journal(place)).state, 'deployed');
 });
 test('拉取失败时完全不碰现有部署', async t => {
@@ -455,7 +476,7 @@ test('拉取失败时完全不碰现有部署', async t => {
   });
   assert.equal(result.code, 1);
   assert.equal(await readFile(path.join(target, 'server', 'app.mjs'), 'utf8'), '// old version\n');
-  assert.ok(!existsSync(path.join(place.base, 'deploy.old')), '没取到新版本就不该产生快照');
+  assert.ok(!existsSync(path.join(place.base, 'site.old')), '没取到新版本就不该产生快照');
   const lines = await calls(place);
   assert.ok(!lines.some(line => line.includes('build') || line.includes('up -d')), '不应执行任何构建或切换');
 });
@@ -514,11 +535,11 @@ test('没填仓库就运行，直接进入设置，保存后权限是 600', asyn
   });
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /设置代码仓库/);
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'git@gitea.example:team/quizkit.git');
   assert.equal(saved.source.branch, 'main');
   assert.ok(!('token' in saved.source), 'SSH 地址不该存令牌');
-  assert.equal((await stat(path.join(target, 'update.config.json'))).mode & 0o777, 0o600);
+  assert.equal((await stat(path.join(target, 'deploy', 'update.config.json'))).mode & 0o777, 0o600);
   assert.deepEqual(await calls(place), [], '设置过程不该执行任何命令');
 });
 test('没有终端时不停在提问上，而是说清楚怎么设置', async t => {
@@ -551,7 +572,7 @@ test('HTTPS 令牌单独存放，克隆时才注入地址', async t => {
     stdin: '\n\n\n'
   });
   assert.equal(result.code, 0, result.output);
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'https://gitea.example/team/quizkit.git', '令牌不该写进地址');
   assert.equal(saved.source.token, 'tok_SuperSecret42', '回车应保留原令牌');
   assert.doesNotMatch(result.output, /tok_SuperSecret42/, '确认信息里不该回显令牌');
@@ -591,7 +612,7 @@ test('在终端里首次运行，不带参数也直接进入仓库设置，设�
   const result = await runOnTerminal(place, target, 'git@gitea.example:team/quizkit.git\nmain\n');
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /设置代码仓库/, '首次运行应当直接问仓库，而不是让人去改 JSON');
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'git@gitea.example:team/quizkit.git');
   assert.equal(saved.source.branch, 'main');
   const cloned = (await calls(place)).find(line => line.startsWith('git clone'));
@@ -608,7 +629,7 @@ test('--dry-run 遇到没设置的仓库时拒绝，而不是问完再把配置�
       branch: 'master'
     }
   });
-  const file = path.join(target, 'update.config.json');
+  const file = path.join(target, 'deploy', 'update.config.json');
   const before = await readFile(file, 'utf8');
 
   // 必须在真终端上跑：管道的话会被 isatty 挡下，就证明不了是 --dry-run 挡的。
@@ -627,7 +648,7 @@ test('--configure 和 --dry-run 一起给会被拒绝，配置不变', async t =
       branch: 'master'
     }
   });
-  const file = path.join(target, 'update.config.json');
+  const file = path.join(target, 'deploy', 'update.config.json');
   const before = await readFile(file, 'utf8');
   const result = await run(place, target, {
     args: ['--configure', '--dry-run'],
@@ -651,7 +672,7 @@ test('令牌填错了可以用 --configure 换掉，新旧令牌都不进输出'
     stdin: '\n\ntok_RIGHT\n'
   });
   assert.equal(result.code, 0, result.output);
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.token, 'tok_RIGHT');
   assert.doesNotMatch(result.output, /tok_WRONG/, '旧令牌不该被回显出来');
   assert.doesNotMatch(result.output, /tok_RIGHT/, '新令牌也不该被回显出来');
@@ -671,7 +692,7 @@ test('输入 - 可以清除已存的令牌，改用 SSH 密钥或凭据助手', 
   });
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /输入 - 清除/, '要让人知道有这条路');
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.ok(!('token' in saved.source), '令牌应当被彻底删掉，而不是留个空串');
   assert.equal(saved.source.url, 'https://gitea.example/team/quizkit.git');
 
@@ -699,7 +720,7 @@ test('把仓库改到另一个 HTTPS 主机时，旧主机的令牌不会被带�
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /仓库主机变了/);
   assert.doesNotMatch(result.output, /tok_GITEA_SECRET/);
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'https://github.com/someone-else/fork.git');
   assert.ok(!('token' in saved.source), '旧令牌必须被丢掉');
   const update = await run(place, target);
@@ -722,7 +743,7 @@ test('同一主机换个仓库（大小写不同也算同一主机），回车�
   });
   assert.equal(result.code, 0, result.output);
   assert.doesNotMatch(result.output, /仓库主机变了/);
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.token, 'tok_SAME_HOST');
 });
 test('从 HTTPS 改成 SSH 地址时令牌自动去掉，不用另外清除', async t => {
@@ -740,7 +761,7 @@ test('从 HTTPS 改成 SSH 地址时令牌自动去掉，不用另外清除', as
   });
   assert.equal(result.code, 0, result.output);
   assert.doesNotMatch(result.output, /访问令牌/, 'SSH 地址不该问令牌');
-  const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
+  const saved = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'git@gitea.company.example:team/quizkit.git');
   assert.ok(!('token' in saved.source));
 });
@@ -759,7 +780,7 @@ test('界面：首次运行打开仓库配置页，填好地址保存后接着�
   const saved = await savedSource(target);
   assert.equal(saved.url, 'git@gitea.example:team/quizkit.git');
   assert.equal(saved.branch, 'master');
-  assert.equal((await stat(path.join(target, 'update.config.json'))).mode & 0o777, 0o600);
+  assert.equal((await stat(path.join(target, 'deploy', 'update.config.json'))).mode & 0o777, 0o600);
   const cloned = (await calls(place)).find(line => line.startsWith('git clone'));
   assert.ok(cloned?.includes('git@gitea.example:team/quizkit.git'), '保存后应当接着执行更新');
 });
@@ -771,22 +792,34 @@ test('界面：首次运行在配置页放弃，就不更新、不写配置', as
       branch: 'master'
     }
   });
-  const before = await readFile(path.join(target, 'update.config.json'), 'utf8');
+  const before = await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8');
   const result = await runTui(place, target, [['Enter 编辑', ESC]]);
   assert.equal(result.code, 1, result.output);
   assert.match(result.output, /没有保存仓库配置/);
-  assert.equal(await readFile(path.join(target, 'update.config.json'), 'utf8'), before);
+  assert.equal(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'), before);
   assert.deepEqual(await calls(place), []);
 });
 test('界面：每次启动先显示当前配置并询问，回车按原配置更新', async t => {
   const place = await sandbox(t);
   const target = await existingDeployment(place);
-  const before = await readFile(path.join(target, 'update.config.json'), 'utf8');
+  const before = await savedSource(target);
   const result = await runTui(place, target, [['是否需要修改仓库配置', ''], ['Esc 退出', '\r']]);
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /git\.example\.invalid\/team\/quizkit\.git/, '询问前要让人看到正在用的仓库');
   assert.match(result.output, /不用，按以上配置更新/);
-  assert.equal(await readFile(path.join(target, 'update.config.json'), 'utf8'), before);
+  // 仓库设置原样保留（说明文字和其余设置跟随新版本，见归位那条测试）。
+  const pick = ({
+    url,
+    branch,
+    subdirectory,
+    token
+  }) => ({
+    url,
+    branch,
+    subdirectory,
+    token
+  });
+  assert.deepEqual(pick(await savedSource(target)), pick(before));
   assert.ok((await calls(place)).some(line => line.startsWith('git clone')), '确认后应当执行更新');
 });
 test('界面：启动时选「修改」，改了分支保存后回到确认页，再按新分支更新', async t => {
@@ -840,7 +873,7 @@ test('界面：已存令牌可以选择清除；地址换到另一台主机时�
   const cleared = await runTui(place, target, [['Esc 退出', '2'], ['Enter 编辑', DOWN + DOWN + '\r'], ['清除已保存的令牌', '2'], ['令牌已清除', DOWN + '\r'], ['已保存', ''], ['Esc 退出', '3']]);
   assert.equal(cleared.code, 0, cleared.output);
   assert.ok(!('token' in (await savedSource(target))));
-  await writeFile(path.join(target, 'update.config.json'), await config(place, {
+  await writeFile(path.join(target, 'deploy', 'update.config.json'), await config(place, {
     source: {
       url: 'https://gitea.example/team/quizkit.git',
       branch: 'master',
@@ -966,7 +999,7 @@ test('主密钥长度异常时停止，且不动任何文件', async t => {
   assert.equal(result.code, 1);
   assert.match(result.output, /master\.key 长度异常/);
   assert.equal(await readFile(path.join(target, 'server', 'app.mjs'), 'utf8'), '// old version\n', '备份没通过校验就不该合并新版本');
-  assert.ok(!existsSync(path.join(place.base, 'deploy.old')), '备份失败发生在快照之前');
+  assert.ok(!existsSync(path.join(place.base, 'site.old')), '备份失败发生在快照之前');
 });
 test('同一服务存在多个容器时拒绝，提示用原项目名', async t => {
   const place = await sandbox(t);
@@ -987,7 +1020,7 @@ test('--dry-run 不改动任何文件，也不执行会改动部署的命令', a
     args: ['--dry-run']
   });
   assert.equal(result.code, 0, result.output);
-  assert.ok(!existsSync(path.join(place.base, 'deploy.old')), 'dry-run 不该产生快照');
+  assert.ok(!existsSync(path.join(place.base, 'site.old')), 'dry-run 不该产生快照');
   assert.equal(await readFile(path.join(target, 'server', 'app.mjs'), 'utf8'), '// old version\n');
   for (const line of await calls(place)) {
     assert.doesNotMatch(line, /git clone|\bbuild\b|\bup -d\b|\btag\b/, 'dry-run 不应真的执行：' + line);
@@ -1017,4 +1050,275 @@ test('已有更新进程时拒绝并发运行', async t => {
   const result = await run(place, target);
   assert.equal(result.code, 1);
   assert.match(result.output, /另一个更新进程正在运行/);
+});
+
+// ---- 从旧布局迁到 deploy/ ----
+
+// V4.3 及以前：脚本和配置在项目根目录，start.sh、enable-https.sh 等也在根目录。
+async function legacyDeployment(place, {
+  env = 'POSTGRES_PASSWORD=keep-me\n'
+} = {}) {
+  const target = path.join(place.base, 'site');
+  await mkdir(path.join(target, 'server'), {
+    recursive: true
+  });
+  await writeFile(path.join(target, 'compose.yaml'), 'services: {}\n# old\n');
+  await writeFile(path.join(target, 'server', 'app.mjs'), '// old version\n');
+  await writeFile(path.join(target, '.env'), env);
+  for (const name of ['start.sh', 'start.ps1', 'enable-https.sh', 'compose.https.yaml', 'Caddyfile', 'update.sh', 'update.ps1']) {
+    await writeFile(path.join(target, name), `# old root ${name}\n`);
+  }
+  return target;
+}
+// 旧版本写下的配置：没有 toolsDirectory、relocate，protect 只护着根目录那份。
+async function legacyConfig(place) {
+  const value = JSON.parse(await config(place));
+  delete value.relocate;
+  value.target = {
+    directory: 'site'
+  };
+  value.protect = ['update.config.json'];
+  value.firstDeploy = {
+    command: ['sh', './start.sh']
+  };
+  return JSON.stringify(value, null, 2);
+}
+test('迁移：旧布局（脚本在项目根目录）跑一次新脚本，全部归到 deploy/，根目录旧副本清掉', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  const placed = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
+  assert.ok(placed.source.url.includes('git.example.invalid'));
+  assert.ok(placed.relocate, '新版本的设置（包括 relocate）要进到部署里的配置');
+  assert.equal((await stat(path.join(target, 'deploy', 'update.config.json'))).mode & 0o777, 0o600);
+  for (const name of ['update.py', 'update.config.json', 'start.sh', 'start.ps1', 'enable-https.sh', 'compose.https.yaml', 'Caddyfile', 'update.sh', 'update.ps1']) {
+    assert.ok(!existsSync(path.join(target, name)), `根目录的 ${name} 应当清掉`);
+  }
+  for (const name of ['update.py', 'start.sh', 'enable-https.sh', 'compose.https.yaml', 'Caddyfile']) {
+    assert.ok(existsSync(path.join(target, 'deploy', name)), `deploy/${name} 应当在`);
+  }
+  // 被清掉的旧文件都还在快照里，回滚和找回都靠它。
+  assert.ok(existsSync(path.join(place.base, 'site.old', 'start.sh')));
+  assert.ok(existsSync(path.join(place.base, 'site.old', 'update.py')));
+  assert.equal(await readFile(path.join(target, '.env'), 'utf8'), 'POSTGRES_PASSWORD=keep-me\n');
+  assert.match(result.output, /已删除留在旧位置的副本/);
+});
+test('迁移：服务器现在的样子——旧脚本已把新版本合并进来，deploy/ 里只有空白模板；运行 deploy/update.py 沿用旧配置并收拾干净', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  // 旧脚本（V4.3）放回根目录和外层的两份，配置里有令牌。
+  const legacy = JSON.parse(await legacyConfig(place));
+  legacy.source.token = 'ghp_legacyTOKEN1234567890';
+  for (const where of [target, place.base]) {
+    await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(where, 'update.py'));
+    await writeFile(path.join(where, 'update.config.json'), JSON.stringify(legacy, null, 2));
+  }
+  // 合并进来的新版本：deploy/ 里是脚本和仓库自带的空白模板。
+  await mkdir(path.join(target, 'deploy'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'deploy', 'update.py'));
+  await copyFile(path.join(REPO, 'deploy', 'update.config.json'), path.join(target, 'deploy', 'update.config.json'));
+  const result = await run(place, path.join(target, 'deploy'));
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /沿用 .*update\.config\.json 里的仓库配置/);
+  assert.doesNotMatch(result.output, /设置代码仓库/, '不该再问一遍仓库地址');
+  assert.doesNotMatch(result.output, /ghp_legacyTOKEN/);
+  const placed = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
+  assert.equal(placed.source.token, 'ghp_legacyTOKEN1234567890', '令牌要跟着搬进 deploy/');
+  assert.ok((await calls(place)).some(line => line.startsWith('git clone') && line.includes('git.example.invalid/team/quizkit.git')), '克隆用的是沿用来的仓库');
+  for (const where of [target, place.base]) {
+    assert.ok(!existsSync(path.join(where, 'update.py')), `${where} 的 update.py 应当移走`);
+    assert.ok(!existsSync(path.join(where, 'update.config.json')), `${where} 的配置应当移走`);
+  }
+  assert.ok(!existsSync(path.join(target, 'start.sh')));
+});
+test('迁移：项目外面属于别的部署的 update.py 和配置不动', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const other = JSON.parse(await config(place));
+  other.target = {
+    directory: 'another-project'
+  };
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(place.base, 'update.py'));
+  await writeFile(path.join(place.base, 'update.config.json'), JSON.stringify(other, null, 2));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  assert.ok(existsSync(path.join(place.base, 'update.py')), '别的部署的脚本不能删');
+  assert.ok(existsSync(path.join(place.base, 'update.config.json')), '别的部署的配置不能删');
+});
+test('迁移：更新失败时什么都不清理，外层和根目录的旧副本都还在', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, target, {
+    env: {
+      FAKE_FAIL: 'build web'
+    }
+  });
+  assert.equal(result.code, 1);
+  for (const name of ['update.py', 'update.config.json', 'start.sh', 'enable-https.sh', 'update.sh']) {
+    assert.ok(existsSync(path.join(target, name)), `失败后 ${name} 必须还在`);
+  }
+});
+test('迁移：.env 还引用根目录的 compose.https.yaml（V4.3 启用过 HTTPS）时，根目录的项目文件一个都不删', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place, {
+    env: 'POSTGRES_PASSWORD=keep-me\nCOMPOSE_FILE=compose.yaml:compose.https.yaml\n'
+  });
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  for (const name of ['compose.https.yaml', 'Caddyfile', 'start.sh']) {
+    assert.ok(existsSync(path.join(target, name)), `${name} 仍被引用的部署里要保留`);
+  }
+  // 早已不用的旧脚本和 HTTPS 无关，照常清掉。
+  assert.ok(!existsSync(path.join(target, 'update.sh')));
+  assert.match(result.output, /\.env 仍引用根目录的/);
+  // 脚本和配置本身照样归位。
+  assert.ok(!existsSync(path.join(target, 'update.py')));
+  assert.ok(existsSync(path.join(target, 'deploy', 'update.config.json')));
+  // 改用新路径之后（deploy/compose.https.yaml 不算引用根目录那份），下次更新就会清掉。
+  await writeFile(path.join(target, '.env'), 'POSTGRES_PASSWORD=keep-me\nCOMPOSE_FILE=compose.yaml:deploy/compose.https.yaml\n');
+  const again = await run(place, target);
+  assert.equal(again.code, 0, again.output);
+  assert.ok(!existsSync(path.join(target, 'compose.https.yaml')));
+  assert.ok(!existsSync(path.join(target, 'Caddyfile')));
+});
+test('迁移：--dry-run 不搬也不删任何文件', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, target, {
+    args: ['--dry-run']
+  });
+  assert.equal(result.code, 0, result.output);
+  for (const name of ['update.py', 'update.config.json', 'start.sh', 'update.sh']) {
+    assert.ok(existsSync(path.join(target, name)));
+  }
+  assert.ok(!existsSync(path.join(target, 'deploy')));
+});
+test('迁移：手动合并了覆盖更新包（deploy/ 里只有 update.py、没有配置），沿用根目录的旧配置照常更新', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  const legacy = JSON.parse(await legacyConfig(place));
+  legacy.source.comment = 'OLD COMMENT: run python3 update.py --configure';
+  await writeFile(path.join(target, 'update.config.json'), JSON.stringify(legacy, null, 2));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await mkdir(path.join(target, 'deploy'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'deploy', 'update.py'));
+  const result = await run(place, path.join(target, 'deploy'), {
+    args: ['--yes']
+  });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /沿用 .*site\/update\.config\.json 里的配置/);
+  const placed = JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8'));
+  assert.ok(placed.source.url.includes('git.example.invalid'));
+  assert.notEqual(placed.source.comment, legacy.source.comment, '说明文字跟随新版本，不能还指着旧路径');
+  assert.ok(!existsSync(path.join(target, 'update.config.json')));
+  assert.ok(!existsSync(path.join(target, 'update.py')));
+});
+test('迁移：deploy/ 里没有配置、别处也找不到时，说清楚要把配置放在哪', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  await mkdir(path.join(target, 'deploy'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'deploy', 'update.py'));
+  const result = await run(place, path.join(target, 'deploy'));
+  assert.equal(result.code, 1);
+  assert.match(result.output, /未找到配置文件 .*deploy\/update\.config\.json/);
+  assert.deepEqual(await calls(place), []);
+});
+test('迁移：旧配置读不了（上次用 sudo 运行留下的 600 root 文件）时，提示用 sudo，而不是报 Python 异常', {
+  skip: process.getuid?.() === 0 ? 'root 读得了任何文件' : false
+}, async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place);
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  await chmod(path.join(target, 'update.config.json'), 0o000);
+  t.after(() => chmod(path.join(target, 'update.config.json'), 0o600).catch(() => {}));
+  await mkdir(path.join(target, 'deploy'));
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'deploy', 'update.py'));
+  await copyFile(path.join(REPO, 'deploy', 'update.config.json'), path.join(target, 'deploy', 'update.config.json'));
+  const result = await run(place, path.join(target, 'deploy'));
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /权限不足.*sudo/);
+  assert.doesNotMatch(result.output, /Traceback/);
+});
+test('迁移：.env 里只是注释提到 enable-https.sh（照 V4.3 的 .env.example 抄的）不算引用，根目录旧文件照常清掉', async t => {
+  const place = await sandbox(t);
+  const target = await legacyDeployment(place, {
+    env: 'POSTGRES_PASSWORD=keep-me\n# Behind your own reverse proxy also set TRUST_PROXY=1 and BIND_ADDRESS=127.0.0.1.\n# (sh enable-https.sh sets all of this up by itself.)\n# COMPOSE_FILE=compose.yaml:compose.https.yaml\n'
+  });
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(target, 'update.py'));
+  await writeFile(path.join(target, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  assert.doesNotMatch(result.output, /仍引用/);
+  for (const name of ['enable-https.sh', 'start.sh', 'update.sh']) assert.ok(!existsSync(path.join(target, name)), name);
+});
+test('初次部署：外层是 V4.3 的旧配置（firstDeploy 写的是 ./start.sh），也按新版本的 ./deploy/start.sh 启动', async t => {
+  const place = await sandbox(t);
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(place.base, 'update.py'));
+  await writeFile(path.join(place.base, 'update.config.json'), await legacyConfig(place));
+  const result = await run(place, place.base);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /started/, '应当执行了 deploy/start.sh');
+  assert.ok(existsSync(path.join(place.base, 'site', 'deploy', 'update.config.json')));
+});
+test('备份目录和旧快照的名字已被占用（同一秒内连着更新）时换个名字，不会报错', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  // 先占住接下来 20 秒的名字，让这次运行一定撞上。
+  const pad = n => String(n).padStart(2, '0');
+  const taken = [];
+  for (let i = 0; i < 20; i++) {
+    const d = new Date(Date.now() + i * 1000);
+    const name = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    taken.push(name);
+    await mkdir(path.join(target, 'backups', `update-${name}`));
+    await mkdir(path.join(place.base, `site.old.${name}`));
+  }
+  await mkdir(path.join(place.base, 'site.old'));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  assert.doesNotMatch(result.output, /Traceback/);
+  const backups = (await readdir(path.join(target, 'backups'))).filter(name => /^update-.*-2$/.test(name));
+  assert.equal(backups.length, 1, '应当另起一个带 -2 的备份目录');
+  for (const name of taken) assert.ok(existsSync(path.join(target, 'backups', `update-${name}`)), '已有的备份目录不能被动');
+});
+test('部署里的配置固定不进快照，哪怕配置的 protect 列表里没写它（带令牌）', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place, {
+    protect: []
+  });
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  assert.ok(!existsSync(path.join(place.base, 'site.old', 'deploy', 'update.config.json')));
+  assert.ok(JSON.parse(await readFile(path.join(target, 'deploy', 'update.config.json'), 'utf8')).source.url.includes('git.example.invalid'));
+});
+test('--dry-run：已在 deploy/ 里的部署，项目外的旧副本也不删', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  await copyFile(path.join(REPO, 'deploy', 'update.py'), path.join(place.base, 'update.py'));
+  await writeFile(path.join(place.base, 'update.config.json'), await config(place));
+  const result = await run(place, target, {
+    args: ['--dry-run']
+  });
+  assert.equal(result.code, 0, result.output);
+  assert.ok(existsSync(path.join(place.base, 'update.py')));
+  assert.ok(existsSync(path.join(place.base, 'update.config.json')));
+});
+test('迁移：不是本工具的 update.py（没有本脚本的签名）不删，哪怕旁边的配置属于这个项目', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  await writeFile(path.join(place.base, 'update.py'), '# the operator\'s own helper, not ours\nprint("hi")\n');
+  await writeFile(path.join(place.base, 'update.config.json'), await config(place));
+  const result = await run(place, target);
+  assert.equal(result.code, 0, result.output);
+  assert.ok(existsSync(path.join(place.base, 'update.py')), '别人的 update.py 不能删');
+  assert.ok(!existsSync(path.join(place.base, 'update.config.json')), '属于这个项目的旧配置照常移走');
 });

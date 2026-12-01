@@ -10,3 +10,4 @@ coverage/
 .data/
 .qa-data/
 master.key
+__pycache__/

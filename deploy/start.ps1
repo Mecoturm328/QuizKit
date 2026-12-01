@@ -1,7 +1,9 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 
-Push-Location -LiteralPath $PSScriptRoot
+# This script lives in deploy\; compose.yaml and .env are in the project root above it.
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $projectRoot
 try {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'Install and start Docker Desktop, then run this script again.'
@@ -11,7 +13,7 @@ try {
     & docker info --format '{{.OSType}}'
     if ($LASTEXITCODE -ne 0) { throw 'Docker is not running. Start Docker Desktop first.' }
 
-    $envPath = Join-Path $PSScriptRoot '.env'
+    $envPath = Join-Path $projectRoot '.env'
     if (-not (Test-Path -LiteralPath $envPath)) {
         $randomBytes = New-Object byte[] 24
         $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()

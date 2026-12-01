@@ -4,7 +4,7 @@ move its data. Never package local deployment data or credentials.
 Unlike the update package (an overlay for an existing deployment, which deliberately leaves
 compose.yaml and .env alone) this is what someone unpacks on a fresh machine:
 
-    unzip QuizKit-<版本>-release.zip && cd QuizKit && ./start.sh
+    unzip QuizKit-<版本>-release.zip && cd QuizKit && ./deploy/start.sh
 
     python3 scripts/build-release-package.py
 """
@@ -23,16 +23,17 @@ OUT = ROOT / 'release'
 ARCHIVE = OUT / f'QuizKit-{VERSION}-release.zip'
 PREFIX = 'QuizKit/'
 
-# Deployment: what a first install needs. start.sh / start.ps1 generate .env
-# with a fresh database password, so .env itself is never shipped.
+# Deployment: what a first install needs. deploy/start.sh / deploy/start.ps1
+# generate .env (in the project root) with a fresh database password, so .env
+# itself is never shipped. Every operations script lives in deploy/.
 DEPLOY_FILES = [
     'Dockerfile', '.dockerignore', 'compose.yaml', '.env.example',
-    'start.sh', 'start.ps1',
-    # Optional HTTPS front end, switched on by enable-https.sh.
-    'compose.https.yaml', 'Caddyfile', 'enable-https.sh',
+    'deploy/start.sh', 'deploy/start.ps1',
+    # Optional HTTPS front end, switched on by deploy/enable-https.sh.
+    'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh',
 ]
 # Updating an existing install in place.
-UPDATE_FILES = ['update.py', 'update.config.json', '更新说明.txt']
+UPDATE_FILES = ['deploy/update.py', 'deploy/update.config.json', '更新说明.txt']
 # Building and running from source.
 BUILD_FILES = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
@@ -74,7 +75,8 @@ for path in sources:
 
 # A release is only usable if the front end was built and both halves of the
 # migration tooling are present.
-for required in ['dist/index.html', 'compose.yaml', 'start.sh', 'start.ps1',
+for required in ['dist/index.html', 'compose.yaml', 'deploy/start.sh', 'deploy/start.ps1',
+                 'deploy/update.py', 'deploy/update.config.json',
                  'server/index.mjs', 'server/schema.sql',
                  'migration/Export-QuizKitMigration.ps1',
                  'migration/Restore-QuizKitMigration.sh',
@@ -85,9 +87,9 @@ manifest = {
     'version': VERSION,
     'kind': 'full-release',
     'containsUserData': False,
-    'instructions': 'Unpack, enter the QuizKit directory, then run ./start.sh on Linux/macOS or '
-                    '.\\start.ps1 on Windows. The first start writes a random database password '
-                    'to .env. To bring data over from an existing deployment, see '
+    'instructions': 'Unpack, enter the QuizKit directory, then run ./deploy/start.sh on Linux/macOS or '
+                    '.\\deploy\\start.ps1 on Windows. The first start writes a random database password '
+                    'to .env in the project root. To bring data over from an existing deployment, see '
                     'migration/AWS迁移指南.md.',
     'deployment': DEPLOY_FILES,
     'migration': sorted(name[len(PREFIX):] for name in entries if name.startswith(PREFIX + 'migration/')),

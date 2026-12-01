@@ -4,7 +4,10 @@
 Copy this file and its JSON config onto the server — nothing else is needed.
 On a machine with no deployment yet it creates one; on a machine that already
 runs the project it updates it in place. When it finishes, the script and the
-config you ran are placed inside the deployment directory, ready for next time.
+config you ran are moved into the deployment's tools directory (deploy/ unless
+target.toolsDirectory says otherwise), ready for next time: copies left next to
+the project or in its root by an earlier layout are removed once the ones in
+deploy/ are in place.
 
 The tool itself knows nothing about any particular project: what to clone, what
 must already be running, what to back up, what to rebuild and how to start a
@@ -22,10 +25,11 @@ What it will never do, whatever the config says:
 Progress is journalled outside the deployment directory, because an update
 rewrites files inside it: an interrupted run is still recoverable afterwards.
 
-    python3 update.py                 # deploy or update, using update.config.json
-    python3 update.py --dry-run       # show what would happen, change nothing
-    python3 update.py --status        # report how the last run ended
-    python3 update.py --project NAME  # the deployment used `docker compose -p NAME`
+    python3 update.py                        # first deployment: the two files next to where it goes
+    python3 QuizKit/deploy/update.py         # afterwards: deploy or update, using deploy/update.config.json
+    python3 QuizKit/deploy/update.py --dry-run       # show what would happen, change nothing
+    python3 QuizKit/deploy/update.py --status        # report how the last run ended
+    python3 QuizKit/deploy/update.py --project NAME  # the deployment used `docker compose -p NAME`
 """
 import argparse
 import codecs
@@ -33,7 +37,7 @@ import datetime as dt
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import select
 import shutil
@@ -51,6 +55,11 @@ CONTAINER_ID = re.compile(r'\A[0-9a-fA-F]{12,64}\Z')
 SECRET_MODE = 0o600
 # Never taken from the repository and never overwritten in the deployment.
 ALWAYS_PROTECTED = ('.env', '.git', 'backups', 'node_modules', '.data', '.qa-data')
+CONFIG_NAME = 'update.config.json'
+# Recognises a copy of this script, so tidying up only ever removes our own file.
+SIGNATURE = 'Deploy or update a Docker Compose project from a git repository.'
+# How to run this script again, as shown in messages; set from the real path in main().
+HINT = 'python3 update.py'
 
 
 class UpdateError(Exception):
@@ -67,6 +76,15 @@ def warn(message):
 
 def stamp():
     return dt.datetime.now().strftime('%Y%m%d-%H%M%S')
+
+
+def unused(path):
+    """path, or path-2, path-3… — two runs in the same second must not collide."""
+    candidate, number = path, 2
+    while candidate.exists():
+        candidate = path.with_name(f'{path.name}-{number}')
+        number += 1
+    return candidate
 
 
 def redact(url):
@@ -265,7 +283,7 @@ class Source:
     def fetch(self, stage):
         url = self.settings.get('url')
         if not url:
-            raise UpdateError('配置里没有填写仓库地址。运行 python3 update.py --configure 设置。')
+            raise UpdateError(f'配置里没有填写仓库地址。运行 {HINT} --configure 设置。')
         branch = self.settings.get('branch') or 'master'
         say(f'正在从 {redact(url)} 的 {branch} 分支获取新版本…')
         url = self.authenticated(url)
@@ -278,7 +296,7 @@ class Source:
             # the place to say what the operator actually has to set up.
             raise UpdateError(
                 f'{error}\n'
-                f'取不到仓库通常是分支名写错，或者凭据不对。重新设置：python3 update.py --configure\n'
+                f'取不到仓库通常是分支名写错，或者凭据不对。重新设置：{HINT} --configure\n'
                 f'私有仓库二选一：\n'
                 f'  · 在服务器上配好 SSH 部署密钥，地址填 git@主机:组织/仓库.git（推荐，配置里不留任何密钥）\n'
                 f'  · 或填 https 地址，在询问令牌时输入访问令牌；令牌存在 source.token，文件权限 600')
@@ -312,6 +330,8 @@ class Deployer:
         self.script = script
         self.config_path = config_path
         self.dry_run = dry_run
+        tools = tools_directory(config)
+        self.tools = target / tools if tools else target
         self.stamp = stamp()
         self.record = {
             'protocol': PROTOCOL,
@@ -321,6 +341,7 @@ class Deployer:
             'state': 'starting',
             'composeProject': docker.project,
         }
+        self.placed = dict(config)
         self.containers = {}
         self.images = {}
         self.backup_dir = None
@@ -338,7 +359,38 @@ class Deployer:
             write_private_json(self.journal_path, self.record)
 
     def protected(self):
-        return set(ALWAYS_PROTECTED) | set(self.config.get('protect', []))
+        """Paths, relative to the project root, never taken from the repository."""
+        entries = set(ALWAYS_PROTECTED) | set(self.config.get('protect', []))
+        # The deployment's own config carries the repository address and any
+        # token. Whatever an older config's protect list says, the repository's
+        # blank template must never replace it.
+        entries.add(self.own_config().relative_to(self.target).as_posix())
+        return {entry.strip('/') for entry in entries if entry and entry.strip('/')}
+
+    def own_config(self):
+        return self.tools / self.config_path.name
+
+    def is_protected(self, relative):
+        path = PurePosixPath(Path(relative).as_posix()).as_posix()
+        return any(path == entry or path.startswith(entry + '/') for entry in self.protected())
+
+    def _snapshot_ignore(self):
+        """copytree filter: single names are skipped at any depth (as before),
+        paths such as deploy/update.config.json only at that exact place."""
+        entries = self.protected() - {'.env'}
+        names = {entry for entry in entries if '/' not in entry}
+        paths = {entry for entry in entries if '/' in entry}
+        root = self.target
+
+        def ignore(directory, children):
+            relative = Path(directory).relative_to(root)
+            skipped = []
+            for child in children:
+                path = (relative / child).as_posix()
+                if child in names or any(path == entry or path.startswith(entry + '/') for entry in paths):
+                    skipped.append(child)
+            return skipped
+        return ignore
 
     def _single_running(self, service):
         listed = [line.strip() for line in self.docker.compose(['ps', '-q', service], cwd=self.target).splitlines() if line.strip()]
@@ -360,19 +412,25 @@ class Deployer:
         self.note('deploying')
         if self.dry_run:
             say(f'  [dry-run] 把新版本放到 {self.target}')
+            new_root = stage_root
         else:
             shutil.move(str(stage_root), str(self.target))
-        self.place_self()
-        command = self.config.get('firstDeploy', {}).get('command')
+            new_root = self.target
+        self.place_self(new_root)
+        # The new version's command: an older config may name a script that has moved.
+        command = self.placed.get('firstDeploy', {}).get('command')
         if not command:
             say('配置里没有 firstDeploy.command，文件已就位，请按项目文档手动启动。')
             self.note('deployed')
+            self.tidy()
             return
         say('正在执行初次部署命令…')
         self.docker.run(list(command), capture=False, cwd=self.target, mutating=True)
         self.verify(fresh=True)
         self.note('deployed')
         say(f'初次部署完成：{self.target}')
+        self.tidy()
+        say(f'以后更新运行：{run_hint(self.tools / self.script.name)}')
 
     # -- update
 
@@ -393,7 +451,7 @@ class Deployer:
     def back_up(self):
         settings = self.config.get('backup', {})
         say(self.config.get('messages', {}).get('backupStarting', '正在备份；备份成功后才更新程序。'))
-        directory = self.target / settings.get('directory', 'backups') / f'update-{self.stamp}'
+        directory = unused(self.target / settings.get('directory', 'backups') / f'update-{self.stamp}')
         if self.dry_run:
             say(f'  [dry-run] 备份目录 {directory}')
         else:
@@ -496,17 +554,16 @@ class Deployer:
         """
         snapshot = self.target.parent / (self.target.name + '.old')
         if snapshot.exists():
-            retired = self.target.parent / f'{self.target.name}.old.{self.stamp}'
+            retired = unused(self.target.parent / f'{self.target.name}.old.{self.stamp}')
             if self.dry_run:
                 say(f'  [dry-run] 把已有的 {snapshot.name} 改名为 {retired.name}')
             else:
                 snapshot.rename(retired)
             say(f'上一份快照已保留为 {retired.name}，确认不再需要后可自行删除。')
-        skip = self.protected() - {'.env'}
         if self.dry_run:
             say(f'  [dry-run] 把整个项目复制为 {snapshot}')
         else:
-            shutil.copytree(self.target, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*skip))
+            shutil.copytree(self.target, snapshot, symlinks=True, ignore=self._snapshot_ignore())
             os.chmod(snapshot, 0o700)
         self.snapshot = snapshot
         self.record['snapshot'] = str(snapshot)
@@ -526,7 +583,7 @@ class Deployer:
         copied = 0
         for source in sorted(stage_root.rglob('*')):
             relative = source.relative_to(stage_root)
-            if relative.parts[0] in protected:
+            if self.is_protected(relative):
                 continue
             destination = self.target / relative
             if source.is_dir():
@@ -633,10 +690,9 @@ class Deployer:
     def _restore_files(self):
         if not self.snapshot or self.dry_run or not self.snapshot.is_dir():
             return
-        protected = self.protected()
         for source in sorted(self.snapshot.rglob('*')):
             relative = source.relative_to(self.snapshot)
-            if relative.parts[0] in protected:
+            if self.is_protected(relative):
                 continue
             destination = self.target / relative
             if source.is_dir():
@@ -656,23 +712,116 @@ class Deployer:
                 pass
         return self.images.get(service, '')
 
-    def place_self(self):
-        """Put the script and the config that was run into the deployment.
+    def placed_config(self, new_root):
+        """The config to leave in the deployment: the new version's, with the operator's source.
 
-        The repository ships its own copies; the operator's config carries the
-        repository address and any credentials, so that one has to win.
+        The deployment's config is protected from the merge (it holds the
+        repository address and any token), so writing the operator's file back
+        unchanged would freeze every other setting at the version first
+        installed. Instead the new version's template supplies the settings and
+        only what the operator chose — the source, and the directory name — is
+        carried over. Without a usable template the operator's config is kept.
         """
+        template_path = new_root / tools_directory(self.config) / self.config_path.name
+        try:
+            template = load_config(template_path)
+        except UpdateError:
+            return dict(self.config)
+        if not all(key in template for key in ('source', 'require', 'update')):
+            # Not a usable description of the project (truncated, or some other
+            # file); keeping the operator's config is the safe choice.
+            return dict(self.config)
+        placed = dict(template)
+        placed['source'] = operator_source(template.get('source'), self.config.get('source'))
+        directory = self.config.get('target', {}).get('directory')
+        if directory:
+            placed['target'] = {**(template.get('target') or {}), 'directory': directory}
+        return placed
+
+    def place_self(self, new_root):
+        """Put the script and the operator's config into the tools directory.
+
+        Written from memory rather than copied: the config may hold a source
+        taken over from an older layout (adopt_legacy_source), and its other
+        settings come from the new version (placed_config). The script is the
+        other way round: the copy the new version ships matches the code just
+        deployed, so the running one only fills a gap.
+        """
+        script_destination = self.tools / self.script.name
+        self.placed = self.placed_config(new_root)
         if self.dry_run:
-            say(f'  [dry-run] 把 {self.script.name} 和 {self.config_path.name} 放回 {self.target}')
+            say(f'  [dry-run] 把 {self.config_path.name} 和 {self.script.name} 放到 {self.tools}')
             return
-        for source in (self.script, self.config_path):
-            destination = self.target / source.name
-            if source.resolve() == destination.resolve():
+        write_private_json(self.own_config(), self.placed)
+        if not script_destination.is_file():
+            shutil.copy2(self.script, script_destination)
+        os.chmod(script_destination, 0o755)
+        say(f'脚本与配置已归位到 {self.tools}')
+
+    def tidy(self):
+        """Finish the move into the tools directory, after a successful run only.
+
+        Removes the copies of the script and config outside it — the ones the
+        operator started from next to the project, and the ones older layouts
+        kept in the project root — plus project files the config lists as moved
+        or obsolete. Only our own files: a script must carry SIGNATURE, a
+        config in the parent directory must describe this deployment. All of
+        them are still in the .old snapshot of an update.
+        """
+        if self.dry_run or self.tools == self.target or not self.own_config().is_file():
+            return
+        removed = []
+
+        def remove(path, shown):
+            try:
+                path.unlink()
+                removed.append(shown)
+            except OSError as error:
+                warn(f'没能删除 {path}：{error}')
+
+        tools = self.tools.resolve()
+        started_from = self.script.parent.resolve()
+        places = [self.target, self.target.parent]
+        if started_from not in {place.resolve() for place in places} | {tools}:
+            places.append(self.script.parent)
+        for place in places:
+            if place.resolve() == tools:
                 continue
-            shutil.copy2(source, destination)
-        os.chmod(self.target / self.config_path.name, SECRET_MODE)
-        os.chmod(self.target / self.script.name, 0o755)
-        say(f'脚本与配置已归位到 {self.target}')
+            config = place / CONFIG_NAME
+            config_ours = config.is_file() and is_our_config(config, self.target, place)
+            script = place / self.script.name
+            # Outside the project a copy of this generic script may serve another
+            # deployment: remove it only when the config beside it is this
+            # project's, or when it is the very copy this run was started from.
+            inside = is_inside(place, self.target)
+            if script.is_file() and is_our_script(script) and (inside or config_ours or place.resolve() == started_from):
+                remove(script, str(script))
+            if config_ours:
+                remove(config, str(config))
+
+        settings = self.placed.get('relocate', {})
+        moved = [name for name in settings.get('files', []) if safe_relative(name)]
+        obsolete = [name for name in settings.get('obsolete', []) if safe_relative(name)]
+        for reference in settings.get('keepIfReferencedIn', []):
+            holder = self.target / reference
+            if not safe_relative(reference) or not holder.is_file():
+                continue
+            text = holder.read_text(encoding='utf-8', errors='replace')
+            still = [name for name in moved + obsolete if (self.target / name).is_file() and references(text, name)]
+            if still:
+                # A root file still in use may pull in others (an overlay mounts
+                # a Caddyfile next to it), so every moved file stays for now.
+                say(f'{reference} 仍引用根目录的 {"、".join(still)}，这些旧文件先保留，改用新位置后下次更新再清理。')
+                moved = []
+                obsolete = [name for name in obsolete if name not in still]
+        for name in moved:
+            if (self.target / name).is_file() and (self.tools / PurePosixPath(name).name).is_file():
+                remove(self.target / name, name)
+        for name in obsolete:
+            if (self.target / name).is_file():
+                remove(self.target / name, name)
+        if removed:
+            say(f'已删除留在旧位置的副本（新的在 {self.tools}）：' + '、'.join(removed))
 
     def finish(self):
         messages = self.config.get('messages', {})
@@ -1280,6 +1429,9 @@ def load_config(path):
         text = path.read_text(encoding='utf-8')
     except FileNotFoundError:
         raise UpdateError(f'未找到配置文件 {path}。请把它和脚本放在一起。')
+    except PermissionError:
+        # Earlier runs under sudo leave a root-owned config with mode 600.
+        raise UpdateError(f'无法读取 {path}（权限不足）。上次是用 sudo 运行的话，这次也用 sudo。')
     try:
         config = json.loads(text)
     except json.JSONDecodeError as error:
@@ -1293,12 +1445,154 @@ def marker_file(config):
     return (config.get('require', {}).get('files') or ['compose.yaml'])[0]
 
 
+def tools_directory(config):
+    """Where the script and its config live inside the deployment; '' is the project root."""
+    value = (config.get('target', {}).get('toolsDirectory', 'deploy') or '').strip().strip('/')
+    if value and not safe_relative(value):
+        raise UpdateError(f'target.toolsDirectory 必须是项目里的相对路径：{value}')
+    return value
+
+
+def safe_relative(name):
+    path = PurePosixPath(name)
+    return bool(name) and not path.is_absolute() and '..' not in path.parts and '\\' not in name
+
+
 def resolve_target(script_directory, config):
-    """Work next to the script, or inside the deployment once it lives there."""
+    """Next to the script on a first run, or the project the script lives in."""
     if (script_directory / marker_file(config)).is_file():
-        return script_directory
+        return script_directory  # an older layout kept the script in the project root
+    tools = tools_directory(config)
+    if tools:
+        depth = len(PurePosixPath(tools).parts)
+        if len(script_directory.parents) >= depth:
+            project = script_directory.parents[depth - 1]
+            if project / tools == script_directory and (project / marker_file(config)).is_file():
+                return project
     name = config.get('target', {}).get('directory') or config.get('name', 'deployment')
     return script_directory / name
+
+
+def describes(config, target):
+    """Whether a config found next to a project is the one for that project."""
+    name = config.get('target', {}).get('directory') or config.get('name', 'deployment')
+    return name == target.name
+
+
+def is_our_script(path):
+    try:
+        return SIGNATURE in path.read_text(encoding='utf-8', errors='replace')[:4000]
+    except OSError:
+        return False
+
+
+def is_inside(place, target):
+    place, target = place.resolve(), target.resolve()
+    return place == target or target in place.parents
+
+
+def is_our_config(path, target, place):
+    try:
+        config = load_config(path)
+    except UpdateError:
+        return False
+    # Inside the project any update.config.json is ours; next to it, only one
+    # that names this project (another deployment may sit in the same place).
+    return is_inside(place, target) or describes(config, target)
+
+
+def references(text, name):
+    """Whether an env file uses this root-level path as a value (COMPOSE_FILE=compose.yaml:compose.https.yaml).
+
+    Only the values of KEY=VALUE lines count, split into path entries;
+    comments and deploy/<name> do not.
+    """
+    wanted = {name, './' + name}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        value = line.split('=', 1)[1].strip().strip('"\'')
+        if wanted & set(re.split(r'[:;,\s]+', value)):
+            return True
+    return False
+
+
+def adopt_legacy_source(config, config_path, target):
+    """Take over the repository settings from where earlier versions kept them.
+
+    Older layouts kept the operator's config in the project root, and the one
+    the operator started from sits next to the project. After an update the
+    repository's blank template may be all there is in deploy/, so without
+    this the next run would ask for the repository address and token again.
+    Only the source section is taken; everything else follows the new version.
+    """
+    if configured(config):
+        return None
+    tools = tools_directory(config)
+    candidates = [target / CONFIG_NAME, target.parent / CONFIG_NAME]
+    if tools:
+        candidates.append(target / tools / CONFIG_NAME)
+    for candidate in candidates:
+        if not candidate.is_file() or candidate.resolve() == config_path.resolve():
+            continue
+        if not os.access(candidate, os.R_OK):
+            raise UpdateError(f'无法读取 {candidate}（权限不足），里面可能有仓库地址和令牌。上次是用 sudo 运行的话，这次也用 sudo。')
+        if not is_our_config(candidate, target, candidate.parent):
+            continue
+        other = load_config(candidate)
+        if configured(other):
+            config['source'] = operator_source(config.get('source'), other['source'])
+            say(f'沿用 {candidate} 里的仓库配置。')
+            return candidate
+    return None
+
+
+SOURCE_FIELDS = ('url', 'branch', 'subdirectory', 'token')
+
+
+def operator_source(template, operator):
+    """The template's source section with the operator's own choices filled in.
+
+    Only the fields the operator sets are carried over; the explanatory
+    comment comes from the new version, so it never points at old paths.
+    """
+    merged = dict(template or {})
+    for key in SOURCE_FIELDS:
+        merged.pop(key, None)
+        if operator and key in operator:
+            merged[key] = operator[key]
+    return merged
+
+
+def find_legacy_config(script_directory):
+    """For a script in deploy/ whose own config is missing (a hand-merged update package).
+
+    Earlier layouts kept the config in the project root, with another copy
+    next to the project. Returns the first readable one that belongs here.
+    """
+    target = resolve_target(script_directory, {})
+    if target.parent != script_directory.parent and target != script_directory.parent:
+        return None
+    for candidate in (target / CONFIG_NAME, target.parent / CONFIG_NAME):
+        if not candidate.is_file():
+            continue
+        if not os.access(candidate, os.R_OK):
+            raise UpdateError(f'无法读取 {candidate}（权限不足），里面可能有仓库地址和令牌。上次是用 sudo 运行的话，这次也用 sudo。')
+        if is_our_config(candidate, target, candidate.parent):
+            return candidate
+    return None
+
+
+def run_hint(script):
+    """The command to run a script again, relative to where the operator is when that is shorter."""
+    try:
+        shown = os.path.relpath(script)
+    except ValueError:  # another drive on Windows
+        shown = str(script)
+    if shown.startswith('..'):
+        shown = str(script)
+    return f'python3 {shown}'
 
 
 def report_status(journal_path):
@@ -1326,12 +1620,27 @@ def main(argv=None):
     parser.add_argument('-y', '--yes', action='store_true', help='不询问是否修改配置，直接按现有配置更新')
     arguments = parser.parse_args(argv)
 
+    global HINT
     script = Path(__file__).resolve()
-    config_path = Path(arguments.config).resolve() if arguments.config else script.parent / 'update.config.json'
+    HINT = run_hint(script)
+    config_path = Path(arguments.config).resolve() if arguments.config else script.parent / CONFIG_NAME
 
     try:
-        config = load_config(config_path)
+        if not arguments.config and not config_path.exists():
+            # A hand-merged update package brings deploy/update.py but not the
+            # config: use the one an older layout left, and it gets placed in
+            # deploy/ (and the old copies tidied) after a successful run.
+            legacy = find_legacy_config(script.parent)
+            if legacy is None:
+                raise UpdateError(
+                    f'未找到配置文件 {config_path}，项目根目录和上一级目录里也没有可用的 {CONFIG_NAME}。'
+                    '请把填好的 update.config.json 放进这个目录。')
+            config = load_config(legacy)
+            say(f'沿用 {legacy} 里的配置。')
+        else:
+            config = load_config(config_path)
         target = resolve_target(script.parent, config).resolve()
+        adopt_legacy_source(config, config_path, target)
         state = state_directory(target)
         journal = state / 'journal.json'
         if arguments.status:
@@ -1349,12 +1658,12 @@ def main(argv=None):
             if arguments.dry_run:
                 raise UpdateError(
                     '还没有设置代码仓库，而 --dry-run 不会写配置文件。'
-                    f'请先运行 python3 update.py --configure，或直接编辑 {config_path} 的 source.url 和 source.branch。')
+                    f'请先运行 {HINT} --configure，或直接编辑 {config_path} 的 source.url 和 source.branch。')
             # Without a terminal there is nobody to ask, so fail rather than
             # hang — this may be running from cron or a provisioning script.
             if not interactive():
                 raise UpdateError(
-                    '还没有设置代码仓库。请在终端里运行 python3 update.py --configure，'
+                    f'还没有设置代码仓库。请在终端里运行 {HINT} --configure，'
                     f'或直接编辑 {config_path} 的 source.url 和 source.branch。')
             config = configure(config, config_path)
             if config is None:
@@ -1401,7 +1710,7 @@ def main(argv=None):
                 deployer.back_up()
                 deployer.snapshot_previous()
                 deployer.merge_new_version(stage_root)
-                deployer.place_self()
+                deployer.place_self(stage_root)
                 deployer.tag_rollback_images()
                 try:
                     deployer.build_and_recreate()
@@ -1410,6 +1719,7 @@ def main(argv=None):
                     deployer.roll_back(str(error))
                     raise
                 deployer.finish()
+                deployer.tidy()
             finally:
                 if stage.exists():
                     shutil.rmtree(stage, ignore_errors=True)
@@ -1418,7 +1728,7 @@ def main(argv=None):
         warn(str(error))
         return 1
     except KeyboardInterrupt:
-        warn('已中断。请运行 python3 update.py --status 查看停在哪一步。')
+        warn(f'已中断。请运行 {HINT} --status 查看停在哪一步。')
         return 130
 
 

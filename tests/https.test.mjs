@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +55,9 @@ function deployment({
 } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'quizkit-https-'));
   const bin = path.join(dir, '.fakebin');
-  for (const name of ['enable-https.sh', 'start.sh', 'compose.yaml', 'compose.https.yaml', 'Caddyfile']) {
+  // compose.yaml 在项目根目录，其余的在 deploy/，和真实部署一样。
+  mkdirSync(path.join(dir, 'deploy'));
+  for (const name of ['deploy/enable-https.sh', 'deploy/start.sh', 'compose.yaml', 'deploy/compose.https.yaml', 'deploy/Caddyfile']) {
     if (!skip.includes(name)) copyFileSync(path.join(ROOT, name), path.join(dir, name));
   }
   writeFileSync(path.join(dir, '.env'), env, {
@@ -73,7 +75,7 @@ function deployment({
 }
 function run(dir, args = [], extraEnv = {}, shell = 'sh') {
   const log = path.join(dir, '.fake.log');
-  const result = spawnSync(shell, ['enable-https.sh', ...args], {
+  const result = spawnSync(shell, ['deploy/enable-https.sh', ...args], {
     cwd: dir,
     input: '',
     encoding: 'utf8',
@@ -112,7 +114,7 @@ for (const shell of shells) {
       const r = run(dir, ['-y', '203.0.113.5'], {}, shell);
       assert.equal(r.status, 0, r.out);
       const env = envMap(r.env);
-      assert.equal(env.COMPOSE_FILE, 'compose.yaml:compose.https.yaml');
+      assert.equal(env.COMPOSE_FILE, 'compose.yaml:deploy/compose.https.yaml');
       assert.equal(env.SITE_DOMAIN, '203.0.113.5.sslip.io');
       assert.equal(env.BIND_ADDRESS, '127.0.0.1');
       assert.equal(env.BIND_ADDRESS_BEFORE_HTTPS, '0.0.0.0');
@@ -123,7 +125,7 @@ for (const shell of shells) {
       assert.equal(statSync(path.join(dir, '.env')).mode & 0o777, 0o600);
       const up = ups(r.calls);
       assert.equal(up.length, 2, r.calls.join('\n'));
-      assert.match(up[0], /compose up -d --no-deps caddy \| bind=0\.0\.0\.0 files=compose\.yaml:compose\.https\.yaml domain=203\.0\.113\.5\.sslip\.io/);
+      assert.match(up[0], /compose up -d --no-deps caddy \| bind=0\.0\.0\.0 files=compose\.yaml:deploy\/compose\.https\.yaml domain=203\.0\.113\.5\.sslip\.io/);
       assert.match(up[1], /compose up -d --no-deps web \| bind=127\.0\.0\.1/);
       // 校验在任何 up 之前。
       const config = r.calls.findIndex(c => / config --quiet/.test(c));
@@ -279,7 +281,7 @@ test('拿不到证书：撤掉 Caddy、.env 逐字节还原，web 从头到尾�
     const removal = docker.findIndex(c => / rm -s -f caddy/.test(c));
     assert.ok(removal >= 0, docker.join('\n'));
     // 删 Caddy 时 .env 还带着 HTTPS 配置，否则 compose 不认识 caddy 这个服务。
-    assert.match(docker[removal], /files=compose\.yaml:compose\.https\.yaml/);
+    assert.match(docker[removal], /files=compose\.yaml:deploy\/compose\.https\.yaml/);
     assert.deepEqual(ups(r.calls).filter(c => / web /.test(c.split(' | ')[0] + ' ')), []);
     assertNeverDestructive(r.calls);
   } finally {
@@ -335,7 +337,7 @@ test('重复运行和换域名：不重复写 COMPOSE_FILE，记住的是最初�
     });
     assert.equal(again.status, 0, again.out);
     const env = envMap(again.env);
-    assert.equal(env.COMPOSE_FILE, 'compose.yaml:compose.https.yaml');
+    assert.equal(env.COMPOSE_FILE, 'compose.yaml:deploy/compose.https.yaml');
     assert.equal(env.SITE_DOMAIN, 'quiz.example.com');
     assert.equal(env.BIND_ADDRESS_BEFORE_HTTPS, '0.0.0.0');
     assert.equal(again.env.match(/^COMPOSE_FILE=/gm).length, 1);
@@ -364,7 +366,7 @@ test('设了 COMPOSE_FILE 后 compose 不再自动读 override，所以要显式
   });
   try {
     assert.equal(run(dir, ['-y', '203.0.113.5']).status, 0);
-    assert.equal(envMap(readFileSync(path.join(dir, '.env'), 'utf8')).COMPOSE_FILE, 'compose.yaml:compose.override.yaml:compose.https.yaml');
+    assert.equal(envMap(readFileSync(path.join(dir, '.env'), 'utf8')).COMPOSE_FILE, 'compose.yaml:compose.override.yaml:deploy/compose.https.yaml');
   } finally {
     rmSync(dir, {
       recursive: true,
@@ -376,7 +378,7 @@ test('设了 COMPOSE_FILE 后 compose 不再自动读 override，所以要显式
   });
   try {
     assert.equal(run(custom, ['-y', '203.0.113.5']).status, 0);
-    assert.equal(envMap(readFileSync(path.join(custom, '.env'), 'utf8')).COMPOSE_FILE, 'compose.yaml:compose.prod.yaml:compose.https.yaml');
+    assert.equal(envMap(readFileSync(path.join(custom, '.env'), 'utf8')).COMPOSE_FILE, 'compose.yaml:compose.prod.yaml:deploy/compose.https.yaml');
     const off = run(custom, ['-y', '--off'], {
       FAKE_CADDY_RUNNING: '1'
     });
@@ -400,7 +402,7 @@ test('--off：先删 Caddy 再改 .env，最后 .env 回到启用前的样子', 
     assert.equal(off.env, ORIGINAL_ENV);
     const docker = dockerCalls(off.calls);
     const removal = docker.findIndex(c => / rm -s -f caddy/.test(c));
-    assert.match(docker[removal], /bind=127\.0\.0\.1 files=compose\.yaml:compose\.https\.yaml/);
+    assert.match(docker[removal], /bind=127\.0\.0\.1 files=compose\.yaml:deploy\/compose\.https\.yaml/);
     assert.match(ups(off.calls).at(-1), /up -d --no-deps web \| bind=0\.0\.0\.0 files= domain=$/);
     assertNeverDestructive(off.calls);
     const notEnabled = run(dir, ['-y', '--off']);
@@ -446,12 +448,12 @@ test('-p 传给每一次 compose 调用；非法项目名直接拒绝', () => {
 });
 test('缺文件时给出该怎么做', () => {
   const dir = deployment({
-    skip: ['compose.https.yaml']
+    skip: ['deploy/compose.https.yaml']
   });
   try {
     const r = run(dir, ['-y', '203.0.113.5']);
     assert.equal(r.status, 1);
-    assert.match(r.out, /缺少 compose\.https\.yaml.*update\.py/);
+    assert.match(r.out, /缺少 deploy\/compose\.https\.yaml.*deploy\/update\.py/);
   } finally {
     rmSync(dir, {
       recursive: true,
@@ -462,7 +464,7 @@ test('缺文件时给出该怎么做', () => {
   try {
     rmSync(path.join(noEnv, '.env'));
     writeFileSync(path.join(noEnv, '.env.keep'), '');
-    const r = spawnSync('sh', ['enable-https.sh', '-y', '1.2.3.4'], {
+    const r = spawnSync('sh', ['deploy/enable-https.sh', '-y', '1.2.3.4'], {
       cwd: noEnv,
       encoding: 'utf8',
       env: {
@@ -481,7 +483,7 @@ test('缺文件时给出该怎么做', () => {
 });
 test('start.sh 在启用 HTTPS 后报 HTTPS 地址，否则提示可以启用', () => {
   const dir = deployment({
-    env: ORIGINAL_ENV + 'COMPOSE_FILE=compose.yaml:compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\n'
+    env: ORIGINAL_ENV + 'COMPOSE_FILE=compose.yaml:deploy/compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\n'
   });
   try {
     const opts = extra => ({
@@ -493,12 +495,12 @@ test('start.sh 在启用 HTTPS 后报 HTTPS 地址，否则提示可以启用', 
         ...extra
       }
     });
-    const on = spawnSync('sh', ['start.sh'], opts({
+    const on = spawnSync('sh', ['deploy/start.sh'], opts({
       FAKE_CADDY_RUNNING: '1'
     }));
     assert.equal(on.status, 0, on.stdout + on.stderr);
     assert.match(on.stdout, /QuizKit 地址：https:\/\/203\.0\.113\.5\.sslip\.io/);
-    const off = spawnSync('sh', ['start.sh'], opts({}));
+    const off = spawnSync('sh', ['deploy/start.sh'], opts({}));
     assert.match(off.stdout, /http:\/\/localhost:8088/);
     assert.match(off.stdout, /enable-https\.sh/);
   } finally {
@@ -509,7 +511,7 @@ test('start.sh 在启用 HTTPS 后报 HTTPS 地址，否则提示可以启用', 
   }
 });
 test('compose.https.yaml：只加 Caddy 和 web 的两个环境变量，不碰数据库', () => {
-  const overlay = read('compose.https.yaml');
+  const overlay = read('deploy/compose.https.yaml');
   const services = [...overlay.matchAll(/^ {2}([a-z_]+):\s*$/gm)].map(m => m[1]);
   assert.deepEqual(services.filter(s => !['caddy_data', 'caddy_config'].includes(s)), ['web', 'caddy']);
   assert.doesNotMatch(overlay, /^\s+db:/m);
@@ -521,11 +523,12 @@ test('compose.https.yaml：只加 Caddy 和 web 的两个环境变量，不碰�
   assert.match(overlay, /- "80:80"/);
   assert.match(overlay, /- "443:443"/);
   assert.doesNotMatch(overlay, /udp/);
-  assert.match(overlay, /\.\/Caddyfile:\/etc\/caddy\/Caddyfile:ro/);
+  // compose 按项目根目录解析叠加层里的相对路径，所以是 ./deploy/Caddyfile 而不是 ./Caddyfile。
+  assert.match(overlay, /\.\/deploy\/Caddyfile:\/etc\/caddy\/Caddyfile:ro/);
   assert.match(overlay, /caddy_data:\/data/);
   assert.match(overlay, /SITE_DOMAIN: \$\{SITE_DOMAIN:\?/);
   assert.match(overlay, /no-new-privileges:true/);
-  const caddyfile = read('Caddyfile');
+  const caddyfile = read('deploy/Caddyfile');
   assert.match(caddyfile, /^\{\$SITE_DOMAIN\} \{/m);
   assert.match(caddyfile, /reverse_proxy web:3001/);
   assert.match(caddyfile, /protocols h1 h2/);
@@ -539,7 +542,7 @@ test('compose.https.yaml：只加 Caddy 和 web 的两个环境变量，不碰�
 test('三种分发包都带上 HTTPS 的三个文件', () => {
   for (const script of ['build-release-package.py', 'build-update-package.py', 'build-migration-package.py']) {
     const text = read(path.join('scripts', script));
-    for (const name of ['compose.https.yaml', 'Caddyfile', 'enable-https.sh']) assert.ok(text.includes(`'${name}'`), `${script} 缺 ${name}`);
+    for (const name of ['deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh']) assert.ok(text.includes(`'${name}'`), `${script} 缺 ${name}`);
   }
 });
 test('服务端：TRUST_PROXY 是数字时按跳数信任，未设置时不信任，设成 true 时拒绝启动', () => {
@@ -596,7 +599,7 @@ for (const [signal, shell] of [['SIGTERM', 'sh'], ['SIGHUP', 'sh'], ['SIGINT', '
     const dir = deployment();
     const log = path.join(dir, '.fake.log');
     try {
-      const child = spawn(shell, ['enable-https.sh', '-y', '203.0.113.5'], {
+      const child = spawn(shell, ['deploy/enable-https.sh', '-y', '203.0.113.5'], {
         cwd: dir,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
@@ -633,7 +636,7 @@ for (const [signal, shell] of [['SIGTERM', 'sh'], ['SIGHUP', 'sh'], ['SIGINT', '
   });
 }
 test('上次启用中途被打断留下的半截状态：重跑时先恢复原状，web 不会带着 HTTPS 配置暴露在公网端口', () => {
-  const half = ORIGINAL_ENV + 'COMPOSE_FILE=compose.yaml:compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\n';
+  const half = ORIGINAL_ENV + 'COMPOSE_FILE=compose.yaml:deploy/compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\n';
   const dir = deployment({
     env: half
   });
@@ -656,7 +659,7 @@ test('上次启用中途被打断留下的半截状态：重跑时先恢复原�
     });
     assert.equal(ok.status, 0, ok.out);
     assert.equal(envMap(ok.env).BIND_ADDRESS_BEFORE_HTTPS, '0.0.0.0');
-    assert.equal(envMap(ok.env).COMPOSE_FILE, 'compose.yaml:compose.https.yaml');
+    assert.equal(envMap(ok.env).COMPOSE_FILE, 'compose.yaml:deploy/compose.https.yaml');
   } finally {
     rmSync(dir, {
       recursive: true,
@@ -729,4 +732,100 @@ test('服务端：HTTPS 下会话 Cookie 用 __Host- 前缀，别的 sslip.io �
   assert.match(app, /res\.clearCookie\(SESSION_COOKIE, \{\s*path: '\/',\s*secure: SECURE_COOKIES/);
   // 自己的反向代理也能设 TRUST_PROXY：compose.yaml 把它传给 web。
   assert.match(read('compose.yaml'), /TRUST_PROXY: \$\{TRUST_PROXY:-\}/);
+});
+test('V4.3 的旧路径：COMPOSE_FILE 里写的是根目录的 compose.https.yaml，重跑时改成 deploy/ 下的，--off 也认得', () => {
+  const legacy = ORIGINAL_ENV + 'COMPOSE_FILE=compose.yaml:compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\nBIND_ADDRESS_BEFORE_HTTPS=0.0.0.0\n';
+  const dir = deployment({
+    env: legacy.replace('BIND_ADDRESS=0.0.0.0', 'BIND_ADDRESS=127.0.0.1')
+  });
+  try {
+    const again = run(dir, ['-y', '203.0.113.5'], {
+      FAKE_CADDY_RUNNING: '1'
+    });
+    assert.equal(again.status, 0, again.out);
+    assert.equal(envMap(again.env).COMPOSE_FILE, 'compose.yaml:deploy/compose.https.yaml');
+    assert.match(again.out, /改为 deploy\/compose\.https\.yaml/);
+    // 第 1 步按新路径重建 Caddy，它才会挂载 deploy/Caddyfile。
+    assert.match(ups(again.calls)[0], /up -d --no-deps caddy \| .*files=compose\.yaml:deploy\/compose\.https\.yaml/);
+  } finally {
+    rmSync(dir, {
+      recursive: true,
+      force: true
+    });
+  }
+  const off = deployment({
+    env: legacy.replace('BIND_ADDRESS=0.0.0.0', 'BIND_ADDRESS=127.0.0.1')
+  });
+  try {
+    const r = run(off, ['-y', '--off'], {
+      FAKE_CADDY_RUNNING: '1'
+    });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(r.env, ORIGINAL_ENV);
+  } finally {
+    rmSync(off, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+test('从任何目录运行都在项目根目录干活（脚本在 deploy/ 里）', () => {
+  const dir = deployment();
+  try {
+    const r = spawnSync('sh', [path.join(dir, 'deploy', 'enable-https.sh'), '-y', '203.0.113.5'], {
+      cwd: tmpdir(),
+      input: '',
+      encoding: 'utf8',
+      env: {
+        PATH: `${path.join(dir, '.fakebin')}:/usr/bin:/bin:/usr/sbin:/sbin`,
+        FAKE_LOG: path.join(dir, '.fake.log'),
+        HTTPS_WAIT_SECONDS: '0',
+        LANG: 'C.UTF-8'
+      }
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(envMap(readFileSync(path.join(dir, '.env'), 'utf8')).SITE_DOMAIN, '203.0.113.5.sslip.io');
+    assert.ok(!existsSync(path.join(dir, 'deploy', '.env')), '.env 必须写在项目根目录，不能写进 deploy/');
+  } finally {
+    rmSync(dir, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+test('已启用时不带参数重跑：自己的域名沿用，sslip.io 的网址重新查 IP', () => {
+  const custom = deployment({
+    env: ORIGINAL_ENV.replace('BIND_ADDRESS=0.0.0.0', 'BIND_ADDRESS=127.0.0.1') + 'COMPOSE_FILE=compose.yaml:compose.https.yaml\nSITE_DOMAIN=quiz.example.com\nBIND_ADDRESS_BEFORE_HTTPS=0.0.0.0\n'
+  });
+  try {
+    const r = run(custom, ['-y'], {
+      FAKE_CADDY_RUNNING: '1',
+      FAKE_IP: '198.51.100.9'
+    });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(envMap(r.env).SITE_DOMAIN, 'quiz.example.com', '自己的域名不能被换成 IP.sslip.io');
+    assert.equal(envMap(r.env).COMPOSE_FILE, 'compose.yaml:deploy/compose.https.yaml');
+    assert.ok(!r.calls.some(c => c.includes('checkip')), '不该去查 IP');
+  } finally {
+    rmSync(custom, {
+      recursive: true,
+      force: true
+    });
+  }
+  const sslip = deployment({
+    env: ORIGINAL_ENV.replace('BIND_ADDRESS=0.0.0.0', 'BIND_ADDRESS=127.0.0.1') + 'COMPOSE_FILE=compose.yaml:deploy/compose.https.yaml\nSITE_DOMAIN=203.0.113.5.sslip.io\nBIND_ADDRESS_BEFORE_HTTPS=0.0.0.0\n'
+  });
+  try {
+    const r = run(sslip, ['-y'], {
+      FAKE_CADDY_RUNNING: '1',
+      FAKE_IP: '198.51.100.9'
+    });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(envMap(r.env).SITE_DOMAIN, '198.51.100.9.sslip.io', 'IP 变了要跟着换');
+  } finally {
+    rmSync(sslip, {
+      recursive: true,
+      force: true
+    });
+  }
 });

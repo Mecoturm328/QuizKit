@@ -82,7 +82,15 @@ pnpm format:check      # 只检查，不改文件
 
 ## 更新已部署的实例
 
-`update.py` + `update.config.json`，取代了原来的 `update.sh` 和 `update.ps1`。拷这两个文件到服务器就能跑：有部署就更新，没有就初次部署，跑完脚本把自己和配置放进项目目录。
+`deploy/update.py` + `deploy/update.config.json`，取代了原来的 `update.sh` 和 `update.ps1`。拷这两个文件到服务器就能跑：有部署就更新，没有就初次部署。所有运维脚本都在 `deploy/`（还有 `start.sh`/`start.ps1`、`enable-https.sh`、`compose.https.yaml`、`Caddyfile`），`compose.yaml`、`Dockerfile`、`.env` 留在项目根目录——Compose 默认在那里找它们，现有部署的 `.env` 和命令都依赖这一点。`deploy/` 里的脚本一律先切到上一级再干活（`cd "$(dirname "$0")/.."`、`Split-Path -Parent $PSScriptRoot`）；叠加层里的相对路径按项目根目录（第一个 compose 文件所在目录）解析，所以挂载写 `./deploy/Caddyfile`。
+
+**归位与迁移**（`resolve_target`、`adopt_legacy_source`、`place_self`、`tidy`）：
+- 脚本在 `deploy/` 里运行时，项目根目录是它的上一级（`target.toolsDirectory`，默认 `deploy`）；初次部署时脚本在项目所在的目录，项目建在 `target.directory`。
+- 部署里的配置（`deploy/update.config.json`）**无论配置怎么写都受保护**（`protected()` 里固定加上），因为仓库自带的是空白模板。路径保护按相对路径匹配，单段名字仍按旧规则（快照里任何深度都跳过）。
+- 归位时写的是「新版本的模板 + 操作者的 `source` 和 `target.directory`」（`placed_config`）：配置受保护、合并永远不会更新它，原样写回就会让其余设置永远停在首次安装的版本。模板缺 `source`/`require`/`update` 时退回操作者的整份配置。
+- `deploy/` 里只有空白模板时，`adopt_legacy_source` 从项目根目录或上一级的旧配置里沿用 `source`——服务器上旧脚本把新版本合并进来之后正是这个状态，不沿用就要重新填令牌。
+- `tidy` 只在成功（`finish` 或初次部署完成）后运行，删除 `deploy/` 之外的副本：项目根目录和上一级的 `update.py`/`update.config.json`、配置 `relocate.files`（`deploy/` 里有对应文件才删）和 `relocate.obsolete`。三条安全线：脚本要带 `SIGNATURE`；上一级的配置必须描述这个项目（`target.directory` 相同），上一级的脚本只在旁边的配置属于这个项目、或它就是这次运行的那份时才删——`~` 下可能放着别的部署的同一个脚本；`.env` 里还以根目录路径引用 `relocate` 里任何文件时（V4.3 启用过 HTTPS），这些项目文件一个都不删，否则 Caddy 的 `./Caddyfile` 挂载会在下次重建时变成一个空目录。被删的文件都在 `.old` 快照里。
+- 覆盖更新包不带 `deploy/update.config.json`：手动合并会盖掉部署里填好的那份。
 
 脚本本身不认识 QuizKit：仓库地址、要检查什么、备份什么、重建哪些服务、初次部署执行什么命令，全在配置里。随包发布的配置里 `source.url` 是空的，所以第一次运行会先进入设置问仓库地址和分支（`--configure` 可随时重设），存完接着执行本次更新——不要为了省事把真实地址写进仓库里的那份配置。没有终端可问时（cron）刻意报错而不是发问，否则会静默挂死。`--dry-run` 在没配置时也刻意拒绝而不是发问——问完就要落盘，那就违背了它「不改动任何文件」的承诺；`--configure --dry-run` 同理直接拒绝。这两条拦截必须排在 `isatty()` 检查之前，否则非终端场景下又会漏过去。
 
@@ -155,9 +163,9 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 
 浏览器只在安全上下文（HTTPS 或 localhost）注册 Service Worker，所以内网 HTTP 部署不会出现安装入口——这是浏览器的限制，不是配置问题。
 
-## HTTPS（enable-https.sh）
+## HTTPS（deploy/enable-https.sh）
 
-`compose.https.yaml`（Caddy + web 的 `COOKIE_SECURE`/`TRUST_PROXY`）和 `Caddyfile` 是可选叠加层，由 `enable-https.sh` 写进 `.env` 的 `COMPOSE_FILE` 生效。几个刻意的选择，改之前先想清楚：
+`deploy/compose.https.yaml`（Caddy + web 的 `COOKIE_SECURE`/`TRUST_PROXY`）和 `deploy/Caddyfile` 是可选叠加层，由 `deploy/enable-https.sh` 写进 `.env` 的 `COMPOSE_FILE`（`compose.yaml:deploy/compose.https.yaml`）生效。V4.3 写的是根目录的 `compose.https.yaml`，脚本两种都认，重跑时改成新路径。几个刻意的选择，改之前先想清楚：
 
 - **单独的文件而不是 compose.yaml 里的 profile。** 手动覆盖更新包刻意不带 `compose.yaml`（不能覆盖用户的部署配置），放在 profile 里的话，手动更新的用户永远拿不到 Caddy 的定义。叠加层是新文件，三种分发包都带（`tests/https.test.mjs` 守着）。
 - **web 的端口靠 `.env` 的 `BIND_ADDRESS` 收回，不在叠加层里改。** Compose 合并 `ports` 是追加，叠加层删不掉 compose.yaml 里的端口（`!reset` 要 Compose 2.24+）。
@@ -168,7 +176,7 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 - `compose.yaml` 也把 `TRUST_PROXY` 传给 web（默认空），给自己配反向代理的人用；叠加层里的 `"1"` 优先。
 - `.env` 写回用 `cat > .env` 而不是 `mv`：保留属主和权限（用 sudo 运行时不会变成 root 的文件）。
 - 设了 `COMPOSE_FILE` 后 Compose 不再自动发现 `compose.override.*`，所以启用时把已存在的那个写进列表；`--off` 时如果剩下的只是默认文件名就删掉整行，回到自动发现。
-- Shell 里变量后面紧跟中文时必须写成 `${var}`：macOS 的 bash 3.2 在 UTF-8 环境下会把多字节字符当成变量名的一部分，`set -u` 时直接报 unbound variable。`start.sh` 原来就有这个问题。
+- Shell 里变量后面紧跟中文时必须写成 `${var}`：macOS 的 bash 3.2 在 UTF-8 环境下会把多字节字符当成变量名的一部分，`set -u` 时直接报 unbound variable。`deploy/start.sh` 原来就有这个问题。
 
 ## AI 答疑
 

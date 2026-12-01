@@ -1,25 +1,44 @@
 {
   "name": "QuizKit",
-  "comment": "描述这个部署，供 update.py 使用。脚本本身不认识 QuizKit；项目相关的内容全在这里。",
+  "comment": "描述这个部署，供 update.py 使用。脚本本身不认识 QuizKit；项目相关的内容全在这里。部署好之后脚本和这份配置都在 QuizKit/deploy/ 里，以后运行 python3 QuizKit/deploy/update.py。",
   "source": {
-    "comment": "首次运行脚本会直接问你这些；也可以随时运行 python3 update.py --configure 重设。私有仓库推荐 SSH 部署密钥：url 写 git@主机:组织/仓库.git，不用保存令牌。用 HTTPS 时令牌存在 token 字段，本文件权限会被设为 600。",
+    "comment": "首次运行脚本会直接问你这些；也可以随时运行 python3 deploy/update.py --configure 重设。私有仓库推荐 SSH 部署密钥：url 写 git@主机:组织/仓库.git，不用保存令牌。用 HTTPS 时令牌存在 token 字段，本文件权限会被设为 600。更新时只保留 source 这一节，其余设置跟随新版本。",
     "url": "",
     "branch": "master",
     "subdirectory": ""
   },
   "target": {
-    "directory": "QuizKit"
+    "directory": "QuizKit",
+    "toolsDirectory": "deploy",
+    "comment": "directory：初次部署时在脚本所在目录下建的项目目录名。toolsDirectory：部署后脚本和配置放在项目里的哪个子目录；运行成功后，项目外和项目根目录里的旧副本会被删掉。"
   },
   "firstDeploy": {
-    "comment": "start.sh 首次运行会生成随机数据库密码写入 .env，再构建并启动。",
+    "comment": "deploy/start.sh 首次运行会生成随机数据库密码写入项目根目录的 .env，再构建并启动。",
     "command": [
       "sh",
-      "./start.sh"
+      "./deploy/start.sh"
     ]
   },
   "protect": [
-    "update.config.json"
+    "deploy/update.config.json"
   ],
+  "relocate": {
+    "comment": "旧版本放在项目根目录、现在移到 deploy/ 的文件。更新成功后删掉根目录的旧副本（deploy/ 里有新的才删），obsolete 是已经不用的旧脚本。.env 里还引用着根目录旧路径（V4.3 启用过 HTTPS）时一个都不删，先运行 sh deploy/enable-https.sh 改用新路径。被删的文件仍在 QuizKit.old 快照里。",
+    "files": [
+      "enable-https.sh",
+      "start.sh",
+      "start.ps1",
+      "compose.https.yaml",
+      "Caddyfile"
+    ],
+    "obsolete": [
+      "update.sh",
+      "update.ps1"
+    ],
+    "keepIfReferencedIn": [
+      ".env"
+    ]
+  },
   "require": {
     "files": [
       "compose.yaml",

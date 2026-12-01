@@ -2,10 +2,10 @@
 # 给已部署的 QuizKit 启用 HTTPS：在 web 前面加一个 Caddy，自动申请并续期证书。
 # 只能在 Linux/macOS 服务器上运行，并且服务器要有公网 IP，TCP 80 和 443 要对公网放行。
 #
-#   sh enable-https.sh                    自动查询本机公网 IP，网址用 <IP>.sslip.io
-#   sh enable-https.sh 203.0.113.5        指定公网 IP，网址是 203.0.113.5.sslip.io
-#   sh enable-https.sh quiz.example.com   用自己的域名（要先解析到这台服务器）
-#   sh enable-https.sh --off              关闭 HTTPS，恢复原来的 http://IP:端口
+#   sh deploy/enable-https.sh                    自动查询本机公网 IP，网址用 <IP>.sslip.io
+#   sh deploy/enable-https.sh 203.0.113.5        指定公网 IP，网址是 203.0.113.5.sslip.io
+#   sh deploy/enable-https.sh quiz.example.com   用自己的域名（要先解析到这台服务器）
+#   sh deploy/enable-https.sh --off              关闭 HTTPS，恢复原来的 http://IP:端口
 #   选项：-y 不询问直接执行；-p 名字  原部署用了 docker compose -p 名字
 #
 # 分两步切换，中途失败不会让网站打不开：
@@ -15,15 +15,16 @@
 # 只改 .env 里的 COMPOSE_FILE、SITE_DOMAIN、BIND_ADDRESS、BIND_ADDRESS_BEFORE_HTTPS（改前备份到
 # backups/），只重建 web 和 caddy；不碰数据库容器，不删任何卷。
 set -eu
-cd "$(dirname "$0")"
+# 脚本放在 deploy/ 里；compose.yaml 和 .env 在上一级的项目根目录，所有操作都在那里做。
+cd "$(dirname "$0")/.."
 
 say() { printf '%s\n' "$*"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'USAGE'
 用法：
-  sh enable-https.sh [-y] [-p 项目名] [公网IP或域名]
-  sh enable-https.sh --off [-y] [-p 项目名]
+  sh deploy/enable-https.sh [-y] [-p 项目名] [公网IP或域名]
+  sh deploy/enable-https.sh --off [-y] [-p 项目名]
 
 不写 IP 或域名时自动查询本机公网 IP，网址用 <IP>.sslip.io（免费，无需注册）。
 运行前请在 AWS 安全组或服务器防火墙放行 TCP 80 和 443 入站（来源 0.0.0.0/0）。
@@ -43,7 +44,7 @@ while [ $# -gt 0 ]; do
       shift ;;
     --off) mode=off ;;
     -h|--help) usage; exit 0 ;;
-    -*) fail "不认识的选项：$1（sh enable-https.sh --help 查看用法）" ;;
+    -*) fail "不认识的选项：$1（sh deploy/enable-https.sh --help 查看用法）" ;;
     *)
       [ -z "$target" ] || fail '只能指定一个 IP 或域名。'
       target=$1 ;;
@@ -60,9 +61,9 @@ compose() {
 
 command -v docker >/dev/null 2>&1 || fail '找不到 docker。请在 QuizKit 的部署服务器上运行本脚本。'
 command -v curl >/dev/null 2>&1 || fail '需要 curl：用它查询公网 IP，并确认证书已经签发。请先安装 curl。'
-[ -f .env ] || fail '未找到 .env。请先用 start.sh 完成部署，再启用 HTTPS。'
-for f in compose.yaml compose.https.yaml Caddyfile; do
-  [ -f "$f" ] || fail "缺少 ${f}。请先把 QuizKit 更新到 V4.3 或以上（python3 update.py），再运行本脚本。"
+[ -f .env ] || fail '未找到 .env。请先用 sh deploy/start.sh 完成部署，再启用 HTTPS。'
+for f in compose.yaml deploy/compose.https.yaml deploy/Caddyfile; do
+  [ -f "$f" ] || fail "缺少 ${f}。请先把 QuizKit 更新到最新版本（python3 deploy/update.py），再运行本脚本。"
 done
 
 # ---- .env 读写：保留其它行、文件属主和权限（写回用 cat 而不是 mv） ----
@@ -189,7 +190,17 @@ check_public() {
 app_port=$(env_get APP_PORT)
 app_port=${app_port:-8088}
 current_files=$(env_get COMPOSE_FILE)
-case ":$current_files:" in *:compose.https.yaml:*|*:./compose.https.yaml:*) listed=true ;; *) listed=false ;; esac
+OVERLAY=deploy/compose.https.yaml
+# V4.3 把叠加层放在项目根目录，COMPOSE_FILE 里写的是 compose.https.yaml；两种写法都认。
+is_overlay() { case "$1" in compose.https.yaml|./compose.https.yaml|deploy/compose.https.yaml|./deploy/compose.https.yaml) return 0 ;; *) return 1 ;; esac; }
+listed=false
+legacy_listed=false
+for entry in $(printf '%s\n' "$current_files" | tr ':' ' '); do
+  if is_overlay "$entry"; then
+    listed=true
+    case "$entry" in compose.https.yaml|./compose.https.yaml) legacy_listed=true ;; esac
+  fi
+done
 # 只有第 2 步走完才会写 BIND_ADDRESS_BEFORE_HTTPS。COMPOSE_FILE 里有 HTTPS 却没有它，说明上次启用中途被
 # 打断（比如 SSH 断线）：web 的端口还对外开着，这时决不能让 web 带着 TRUST_PROXY 重建，要先恢复原状。
 if $listed && [ -n "$(env_get BIND_ADDRESS_BEFORE_HTTPS)" ]; then enabled=true; else enabled=false; fi
@@ -197,7 +208,7 @@ if $listed && ! $enabled; then half=true; else half=false; fi
 
 # 从 COMPOSE_FILE 里摘掉 HTTPS 叠加层；剩下的只是默认文件名时删掉整行，回到 compose 的自动发现。
 drop_overlay() {
-  remaining=$(printf '%s\n' "$current_files" | tr ':' '\n' | grep -v -e '^compose\.https\.yaml$' -e '^\./compose\.https\.yaml$' | paste -sd: - || true)
+  remaining=$(printf '%s\n' "$current_files" | tr ':' '\n' | grep -v -e '^\(\./\)\{0,1\}\(deploy/\)\{0,1\}compose\.https\.yaml$' | paste -sd: - || true)
   only_defaults=true
   for entry in $(printf '%s\n' "$remaining" | tr ':' ' '); do
     case "$entry" in compose.yaml|./compose.yaml|compose.override.yaml|./compose.override.yaml|compose.override.yml|./compose.override.yml) ;; *) only_defaults=false ;; esac
@@ -242,7 +253,7 @@ if [ "$mode" = off ]; then
   env_edit BIND_ADDRESS "$restore_bind" set
   if ! compose config --quiet; then
     restore_env
-    fail "关闭后的配置校验失败，已还原 .env（备份：${backup}）。caddy 已停止，请运行 sh enable-https.sh 重新启用，或检查 docker compose config。"
+    fail "关闭后的配置校验失败，已还原 .env（备份：${backup}）。caddy 已停止，请运行 sh deploy/enable-https.sh 重新启用，或检查 docker compose config。"
   fi
   compose up -d --no-deps web || fail "web 重建失败。.env 已改回 HTTP（备份：${backup}），请运行 docker compose up -d --no-deps web 重试。"
   if [ "$restore_bind" = 127.0.0.1 ]; then
@@ -256,9 +267,18 @@ fi
 
 # ---------------------------------------------------------------- 启用
 by_ip=false
+# 已启用、不带参数重跑（例如把 V4.3 的旧路径改成新路径）：自己的域名照旧沿用；
+# sslip.io 的网址绑定 IP，IP 可能变了，所以照常重新查。
+current_domain=$(env_get SITE_DOMAIN)
+if [ -z "$target" ] && $listed && [ -n "$current_domain" ]; then
+  case "$current_domain" in
+    *.sslip.io) ;;
+    *) target=$current_domain; say "沿用当前的域名 ${current_domain}。" ;;
+  esac
+fi
 if [ -z "$target" ]; then
   say '正在查询本机公网 IP（checkip.amazonaws.com，查不到时用 api.ipify.org）…'
-  target=$(detect_ip) || fail '查不到本机公网 IP。请直接指定：sh enable-https.sh 你的公网IP'
+  target=$(detect_ip) || fail '查不到本机公网 IP。请直接指定：sh deploy/enable-https.sh 你的公网IP'
 fi
 target=$(printf '%s' "$target" | tr 'A-Z' 'a-z')
 target=${target#http://}
@@ -295,6 +315,9 @@ fi
 if $half; then
   say '  · 上次启用没有完成（中途被打断），先把它留下的 caddy 和 .env 改动恢复原状。'
 fi
+if $enabled && $legacy_listed; then
+  say "  · .env 里 HTTPS 配置的路径从 compose.https.yaml 改为 ${OVERLAY}（文件已移到 deploy/），之后更新时会清掉根目录的旧副本。"
+fi
 say "  · 先启动 Caddy 申请证书并从公网检查 443，期间网站照常用原地址访问；最多等 ${wait_limit} 秒，不行就自动撤销。"
 say "  · 都通过后，http://服务器IP:${app_port} 改为只对服务器本机开放，大家改用上面的 HTTPS 网址。"
 say '  · 修改 .env 的 COMPOSE_FILE、SITE_DOMAIN、BIND_ADDRESS（先备份到 backups/）；数据库不动。'
@@ -307,16 +330,17 @@ backup_env on
 previous_bind=$(env_get BIND_ADDRESS)
 
 if $enabled; then
-  new_files=$current_files
+  # 已启用：保持原列表，只把 V4.3 的旧路径换成 deploy/ 下的新路径。
+  new_files=$(printf '%s\n' "$current_files" | tr ':' '\n' | sed -e 's#^\(\./\)\{0,1\}compose\.https\.yaml$#'"$OVERLAY"'#' | paste -sd: -)
 elif [ -n "$current_files" ]; then
-  new_files="$current_files:compose.https.yaml"
+  new_files="$current_files:$OVERLAY"
 else
   # 设了 COMPOSE_FILE 之后 compose 不再自动读 compose.override.*，所以把现有的一并写进去。
   new_files=compose.yaml
   for f in compose.override.yaml compose.override.yml; do
     if [ -f "$f" ]; then new_files="$new_files:$f"; break; fi
   done
-  new_files="$new_files:compose.https.yaml"
+  new_files="$new_files:$OVERLAY"
 fi
 
 # 撤销：还原 .env；原来没有 Caddy 就删掉它，原来有（换域名）就按原配置重建。第 2 步之后 web 也按原配置重建。
@@ -406,6 +430,6 @@ say '  · 换了网址需要重新登录一次；在「偏好设置 → 安装�
 say "  · http://服务器IP:${app_port} 只对服务器本机开放，安全组里原来的 ${app_port} 入站规则可以删掉。"
 say '  · 证书由 Caddy 自动续期。以后 update.py、start.sh、docker compose 会自动带上 HTTPS 配置。'
 if $by_ip; then
-  say "  · 公网 IP 变了（没有弹性 IP 的实例停机再启动）网址就会失效：重新运行 sh enable-https.sh 换成新网址。"
+  say "  · 公网 IP 变了（没有弹性 IP 的实例停机再启动）网址就会失效：重新运行 sh deploy/enable-https.sh 换成新网址。"
 fi
-say "  · 撤销：sh enable-https.sh --off（.env 备份：${backup}）"
+say "  · 撤销：sh deploy/enable-https.sh --off（.env 备份：${backup}）"

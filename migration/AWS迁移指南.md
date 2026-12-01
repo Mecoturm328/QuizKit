@@ -153,7 +153,7 @@ AI 配置会保留。如果原 AI 服务地址是 Windows 内网地址、`localh
 docker compose -p quizkitaws up -d --no-deps web
 ```
 
-AWS 安全组的 TCP 8088 入站规则只允许你自己的公网 IP。正式使用时，将原域名/隧道/反向代理改为 AWS；没有域名时，先给实例关联弹性 IP（Elastic IP，否则停机再启动后公网 IP 会变、网址失效），在安全组放行 TCP 80 和 443 入站（来源 0.0.0.0/0），再在项目目录运行 `sh enable-https.sh`（`.env` 里已有 `COMPOSE_PROJECT_NAME`，不用加 `-p`），用免费的 `公网IP.sslip.io` 自动配好 HTTPS（证书拿到后才切换，网站端口回到 `127.0.0.1`，8088 规则即可删除；详见 README「启用 HTTPS」）。用自己的反向代理时设置 `COOKIE_SECURE=true` 并更新 web。数据库 5432 不需要对公网开放。[AWS 安全组说明](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security-groups.html)
+AWS 安全组的 TCP 8088 入站规则只允许你自己的公网 IP。正式使用时，将原域名/隧道/反向代理改为 AWS；没有域名时，先给实例关联弹性 IP（Elastic IP，否则停机再启动后公网 IP 会变、网址失效），在安全组放行 TCP 80 和 443 入站（来源 0.0.0.0/0），再在项目目录运行 `sh deploy/enable-https.sh`（`.env` 里已有 `COMPOSE_PROJECT_NAME`，不用加 `-p`），用免费的 `公网IP.sslip.io` 自动配好 HTTPS（证书拿到后才切换，网站端口回到 `127.0.0.1`，8088 规则即可删除；详见 README「启用 HTTPS」）。用自己的反向代理时设置 `COOKIE_SECURE=true` 并更新 web。数据库 5432 不需要对公网开放。[AWS 安全组说明](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security-groups.html)
 
 验收后继续保留 Windows 原项目和最终数据备份，旧网站保持停止，避免两边分别产生答题记录。**如果 AWS 已经有新的作答，不要直接启动旧系统切回；需要先把 AWS 最新数据导回。**
 
