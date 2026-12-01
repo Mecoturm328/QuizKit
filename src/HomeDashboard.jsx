@@ -1,5 +1,5 @@
 import { ArrowUpRight, BookOpen, Download, Languages, Monitor, MoreHorizontal, Palette, Play, RotateCcw, SlidersHorizontal, Trash2, TrendingUp } from 'lucide-react';
-import { Toggle } from './ui';
+import { Toggle, usePresence } from './ui';
 const icons = {
   monitor: Monitor,
   languages: Languages,
@@ -43,6 +43,7 @@ export function BankCard({
 }) {
   const Icon = icons[bank.icon] || BookOpen;
   const percent = bank.total ? Math.round(bank.mastered / bank.total * 100) : 0;
+  const [menuShown, menuClosing] = usePresence(menu, 140);
   return <article className="bank-card glass">
   <div className="bank-top">
     <span className={'bank-icon ' + bank.color}><Icon size={23} /></span>
@@ -50,7 +51,7 @@ export function BankCard({
       <MoreHorizontal size={20} />
     </button>
   </div>
-  {menu && <div className="bank-menu glass">
+  {menuShown && <div className={'bank-menu glass' + (menuClosing ? ' closing' : '')} inert={menuClosing || undefined}>
     <div>
       <span>答对自动下一题</span>
       <Toggle value={bank.auto_next} onChange={autoNext} label="答对自动下一题" />

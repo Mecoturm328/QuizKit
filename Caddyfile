@@ -1,0 +1,18 @@
+# QuizKit 的 HTTPS 入口，由 compose.https.yaml 启动；域名取自 .env 的 SITE_DOMAIN。
+# 一般不需要改这个文件：运行 sh enable-https.sh 即可，更新时它会被新版本覆盖。
+{
+	servers {
+		# 不发 HTTP/3：它走 UDP 443，安全组通常只放行了 TCP，浏览器会先试一次 UDP 再退回，白白变慢。
+		protocols h1 h2
+	}
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3001
+}
+
+# 直接用 http://IP 访问时，跳到 HTTPS 域名，而不是一张空白页。
+http:// {
+	redir https://{$SITE_DOMAIN}{uri}
+}

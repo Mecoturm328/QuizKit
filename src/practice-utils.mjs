@@ -90,3 +90,23 @@ export function restartQuestionType(questions, records, type, newAttemptId = cre
     firstIndex
   };
 }
+
+// The message 「发送题目并解析」 sends on the student's behalf. The server already
+// puts the question and its answer in the AI's context; this adds what it
+// cannot see: which question number this is for the student, what they chose
+// and whether it was right, and — when options were shuffled — how the letters
+// on their screen map to the original ones, so the explanation uses theirs.
+export function analysisRequest(q, {
+  number,
+  result,
+  answerText,
+  shuffleOptions
+}) {
+  const objective = ['single', 'multiple', 'boolean'].includes(q.type);
+  const lines = [`请解析这道题（第 ${number} 题）：讲清解题思路、${objective ? '每个选项为什么对或错' : '答案要点'}，以及容易出错的地方。`];
+  if (result && objective && answerText) lines.push(`我的作答是 ${answerText}，${result.correct ? '答对了' : '答错了'}。`);
+  if (shuffleOptions && objective && q.options?.some(o => q.optionLabels?.[o.id] && q.optionLabels[o.id] !== o.id)) {
+    lines.push(`我这里的选项顺序和原题不同（${q.options.map(o => `${q.optionLabels[o.id]}=原${o.id}`).join('、')}），讲解时请用我这里的字母。`);
+  }
+  return lines.join('\n');
+}

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookOpen, Bookmark, BrainCircuit, Check, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, GripVertical, LayoutGrid, Loader2, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookOpen, Bookmark, Check, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, GripVertical, LayoutGrid, Loader2, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
 import { Empty, Spinner, Toggle } from './ui';
 import PracticeAccuracy from './PracticeAccuracy';
 import AIChat from './AIChat';
@@ -11,7 +11,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -395,31 +395,6 @@ export default function Practice({
     setAnswer(value);
     if (submitOnSelect) void submit(value);
   }
-  async function analyze() {
-    if (!result || analyzing.current.has(q.id)) return;
-    analyzing.current.add(q.id);
-    setHoldAuto(true);
-    setAiBusy(true);
-    const gen = generation.current;
-    try {
-      const data = await api('/ai/analyze', {
-        method: 'POST',
-        body: {
-          questionId: q.id,
-          attemptId: attempt.current
-        }
-      });
-      if (gen === generation.current) {
-        records.current[q.id].analysis = data;
-        setAnalysis(data);
-      }
-    } catch (e) {
-      notify(e.message, 'error');
-    } finally {
-      analyzing.current.delete(q.id);
-      if (gen === generation.current) setAiBusy(false);
-    }
-  }
   function move(from, to) {
     if (result || to < 0 || to >= answer.length) return;
     const a = [...answer],
@@ -477,23 +452,25 @@ export default function Practice({
         setFinished(false);
         setHoldAuto(true);
       }}>查看题目</button><button className="primary" onClick={onExit}>返回 <ArrowRight size={17} /></button></div></div>;
-  const analysisPanel = <section className="analysis-card glass"><div className="section-heading">
-    <h3><span className="ai-icon">
-      <Sparkles size={18} />
-    </span>题目解析 <span className="mini-ai">AI</span></h3>
-    <button className="text-button" disabled={!result || aiBusy} onClick={analyze}>{aiBusy ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />} {aiBusy ? '正在生成…' : analysis ? '重新生成解析' : '生成解析'}</button>
-  </div>{(result || reference) && <ReferenceContent reference={result || reference} />} {aiBusy ? <Spinner text="正在生成题目分析、解题思路和易错点…" /> : analysis ? <><div className="ai-explanation">
-    <span className="label-text"><Sparkles size={14} />AI 解析</span>
-    <RichText source="ai" text={analysis.text} />
-    <small>由 {analysis.model} 生成 · {analysis.usage?.total_tokens ?? '—'} tokens · AI 内容供学习参考，请结合教材核实</small>
-  </div>{config.shuffleOptions && ['single', 'multiple', 'boolean'].includes(q.type) && <small className="option-key">解析中的字母沿用原题；当前选项对照：{q.options.map(o => `${q.optionLabels[o.id]}（原 ${o.id}）`).join('、')}</small>}</> : <div className="analysis-placeholder">
-    <BrainCircuit size={24} />
-    <p>
-      {result ? '点击「生成解析」，查看题目分析、解题思路和易错点。' : '作答后可点击「生成解析」。'}
-      <br />
-      <small>仅在你点击时调用 AI 生成解析。</small>
-    </p>
-  </div>}<AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} /></section>;
+  const analyzeMessage = analysisRequest(q, {
+    number: index + 1,
+    result,
+    answerText: result ? formatAnswer(answer) : '',
+    shuffleOptions: config.shuffleOptions
+  });
+  const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quickAction={{
+    label: '发送题目并解析',
+    message: analyzeMessage,
+    disabled: !result,
+    hint: '作答后可用：先自己做，再看解析'
+  }} />;
+  const aiAvailable = !memorizing && (!subjective || result);
+  const aiLaunch = <button type="button" className="ai-launch" aria-haspopup="dialog" aria-expanded={analysisOpen} onClick={() => {
+    setHoldAuto(true);
+    setAnalysisOpen(true);
+  }}>
+    <Sparkles size={16} />AI 解析
+  </button>;
   const progressPanel = <div className="glass practice-navigation">
   <div className="practice-progress-heading">
     <h3>练习进度</h3>
@@ -718,23 +695,16 @@ export default function Practice({
                 {activeAuto && result.correct && !holdAuto && <button className="text-button auto-next-pause" onClick={() => setHoldAuto(true)}><Clock size={15} />即将自动下一题 · 点击暂停</button>}
                 <div className="correct-answer"><span>正确答案</span>{formatAnswer(result.answer)}</div>
               </div>
-            </div>)}</section>
- {!memorizing && !isMobile && (!subjective || result) && <button type="button" className="analysis-trigger glass" aria-haspopup="dialog" aria-expanded={analysisOpen} onClick={() => {
-          setHoldAuto(true);
-          setAnalysisOpen(true);
-        }}>
-   <span className="analysis-trigger-icon">
-     {aiBusy ? <Loader2 size={18} className="spin" /> : <Sparkles size={18} />}
-   </span>
-   <span className="analysis-trigger-text">
-     <strong>{aiBusy ? '正在生成解析…' : analysis ? '查看题目解析' : '题目解析与 AI 答疑'}</strong>
-     <small>{analysis ? '已生成解析，可继续追问' : '展开后可生成解析，也能就本题提问'}</small>
-   </span>
-   <ChevronRight size={18} />
- </button>}</div>
- {!isMobile && showProgress && <PracticeSidebar>{progressPanel}</PracticeSidebar>}</div>
- {!isMobile && analysisOpen && <PracticeSheet className="analysis-sheet" resizeKey="analysis" title="题目解析" onClose={closeAnalysis}>
-   {analysisPanel}
+            </div>)}{!memorizing && result && <ReferenceContent reference={result} />}</section>
+ {aiAvailable && !isMobile && !showProgress && <div className="ai-launch-inline">
+   {aiLaunch}
+ </div>}</div>
+ {!isMobile && showProgress && <PracticeSidebar>
+   {progressPanel}
+   {aiAvailable && aiLaunch}
+ </PracticeSidebar>}</div>
+ {!isMobile && analysisOpen && <PracticeSheet className="analysis-sheet ai-sheet" resizeKey="analysis" title="AI 解析" onClose={closeAnalysis}>
+   {aiPanel}
  </PracticeSheet>}
  {settingsOpen && <PracticeSheet className="practice-preferences-sheet" title="练习设置" onClose={closeSettings}>
    {preferencesPanel}
@@ -742,16 +712,18 @@ export default function Practice({
  {isMobile && <><div className="mobile-answer-bar" aria-label="答题操作" inert={navigationAnimating || undefined}><button className="secondary" disabled={index === 0 || busy} onClick={() => navigatePractice('previous')} aria-label="上一题">
    <ChevronLeft size={18} />
    <span>上一题</span>
- </button>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary" disabled={aiBusy} onClick={() => {
+ </button>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary ai-launch-mobile" onClick={() => {
           openPanel('analysis');
         }}>
-   {aiBusy ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}
-   <span>{aiBusy ? '生成中' : '查看解析'}</span>
+   <Sparkles size={17} />
+   <span>AI 解析</span>
  </button> : subjective ? <button className="primary" disabled={busy} onClick={() => {
           if (answer?.trim() || answerImages.length) void gradeAnswer(); else if (reference) openPanel('analysis'); else void revealReference();
         }}>
           {grading ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} />}
-          <span>{grading ? '评分中' : answer?.trim() || answerImages.length ? 'AI 评分' : '查看答案'}</span>
+          <span>
+            {grading ? '评分中' : answer?.trim() || answerImages.length ? 'AI 评分' : reference ? 'AI 解析' : '查看答案'}
+          </span>
         </button> : submitOnSelect ? <span className="mobile-answer-hint" role="status">
           {busy ? <><Loader2 size={16} className="spin" />提交中</> : '点选即作答'}
         </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()}>
@@ -765,10 +737,10 @@ export default function Practice({
         }} aria-label={index === questions.length - 1 ? '完成练习' : '下一题'}>
           <span>{index === questions.length - 1 ? '完成' : '下一题'}</span>
           <ChevronRight size={18} />
-        </button></div>{mobilePanel && <PracticeSheet title={mobilePanel === 'progress' ? '练习进度' : '题目解析'} onClose={() => setMobilePanel(null)}>{mobilePanel === 'progress' ? <>{progressPanel}<button className="secondary full" disabled={busy} onClick={() => {
+        </button></div>{mobilePanel && <PracticeSheet className={mobilePanel === 'analysis' ? 'ai-sheet' : ''} title={mobilePanel === 'progress' ? '练习进度' : 'AI 解析'} onClose={() => setMobilePanel(null)}>{mobilePanel === 'progress' ? <>{progressPanel}<button className="secondary full" disabled={busy} onClick={() => {
             setMobilePanel(null);
             setFinished(true);
             refresh();
-          }}>查看本轮结果</button></> : analysisPanel}</PracticeSheet>}</>}
+          }}>查看本轮结果</button></> : aiPanel}</PracticeSheet>}</>}
  </>;
 }

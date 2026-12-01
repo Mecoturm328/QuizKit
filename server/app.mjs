@@ -20,6 +20,10 @@ import { answerImageSchema, gradingContent } from './grading-rubric.mjs';
 import { parseQuestionText } from './text-import.mjs';
 export const app = express();
 app.disable('x-powered-by');
+// 经由 compose.https.yaml 的 Caddy 访问时，请求都来自代理；TRUST_PROXY 是信任的跳数（或 Express
+// 认得的地址列表），否则登录限流会把所有访客当成同一个 IP。不要设成 true：那样任何人都能伪造来源。
+const trustProxy = process.env.TRUST_PROXY?.trim();
+if (trustProxy) app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -90,14 +94,19 @@ const userView = u => ({
     ...u.settings
   }
 });
+// 只走 HTTPS 时会话 Cookie 用 __Host- 前缀：浏览器只接受 Secure、Path=/、不带 Domain 的这种 Cookie。
+// sslip.io 不在公共后缀列表里，别人的 6.6.6.6.sslip.io 可以种一个 Domain=sslip.io 的同名 Cookie，
+// 路径更长时它排在前面、覆盖掉真正的会话（会话固定）；带前缀的名字没法从别的子域种进来。
+const SECURE_COOKIES = process.env.COOKIE_SECURE === 'true';
+export const SESSION_COOKIE = SECURE_COOKIES ? '__Host-clarity_session' : 'clarity_session';
 async function createSession(res, id) {
   const token = randomBytes(32).toString('hex');
   await pool.query('DELETE FROM sessions WHERE expires_at<now()');
   await pool.query("INSERT INTO sessions VALUES($1,$2,now()+interval '30 days')", [hashToken(token), id]);
-  res.cookie('clarity_session', token, {
+  res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.COOKIE_SECURE === 'true',
+    secure: SECURE_COOKIES,
     maxAge: 30 * 86400000,
     path: '/'
   });
@@ -133,7 +142,7 @@ app.post('/api/auth/login', authLimit, async (req, res) => {
   res.json(userView(u));
 });
 app.use('/api', async (req, res, next) => {
-  const token = req.cookies.clarity_session;
+  const token = req.cookies[SESSION_COOKIE];
   if (!token) return res.status(401).json({
     error: '请先登录'
   });
@@ -148,9 +157,11 @@ app.use('/api', async (req, res, next) => {
 });
 app.get('/api/me', (req, res) => res.json(userView(req.user)));
 app.post('/api/auth/logout', async (req, res) => {
-  await pool.query('DELETE FROM sessions WHERE token_hash=$1', [hashToken(req.cookies.clarity_session)]);
-  res.clearCookie('clarity_session', {
-    path: '/'
+  const token = req.cookies[SESSION_COOKIE];
+  if (token) await pool.query('DELETE FROM sessions WHERE token_hash=$1', [hashToken(token)]);
+  res.clearCookie(SESSION_COOKIE, {
+    path: '/',
+    secure: SECURE_COOKIES
   });
   res.json({
     ok: true

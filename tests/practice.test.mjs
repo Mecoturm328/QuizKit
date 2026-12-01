@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary } from '../src/practice-utils.mjs';
+import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest } from '../src/practice-utils.mjs';
 import { grade } from '../server/questions.mjs';
 import { seedBanks } from '../server/seed.mjs';
 test('随机排列不修改原数据，不丢失或重复项目', () => {
@@ -110,4 +110,79 @@ test('练习统计按题目最近结果计数，未作答不计入正确率与�
   assert.equal(practiceSummary(questions, records).correct, 3);
   assert.equal(practiceSummary(questions, records).wrongRate, 0);
   assert.equal(practiceSummary([], records).correctRate, null);
+});
+test('「发送题目并解析」：带上题号、我的作答与对错，乱序时附字母对照', () => {
+  const q = {
+    type: 'single',
+    options: [{
+      id: 'A',
+      text: '甲'
+    }, {
+      id: 'B',
+      text: '乙'
+    }, {
+      id: 'C',
+      text: '丙'
+    }],
+    optionLabels: {
+      A: 'B',
+      B: 'C',
+      C: 'A'
+    }
+  };
+  const message = analysisRequest(q, {
+    number: 3,
+    result: {
+      correct: false
+    },
+    answerText: 'A. 丙',
+    shuffleOptions: true
+  });
+  assert.match(message, /第 3 题/);
+  assert.match(message, /每个选项为什么对或错/);
+  assert.match(message, /我的作答是 A\. 丙，答错了。/);
+  assert.match(message, /A=原C/, '学生屏幕上的 A 对应原题的 C');
+  assert.match(message, /讲解时请用我这里的字母/);
+});
+test('「发送题目并解析」：没乱序不加对照；没作答不编造作答；主观题问答案要点', () => {
+  const q = {
+    type: 'single',
+    options: [{
+      id: 'A',
+      text: '甲'
+    }, {
+      id: 'B',
+      text: '乙'
+    }],
+    optionLabels: {
+      A: 'A',
+      B: 'B'
+    }
+  };
+  assert.doesNotMatch(analysisRequest(q, {
+    number: 1,
+    result: {
+      correct: true
+    },
+    answerText: 'A. 甲',
+    shuffleOptions: true
+  }), /原题不同/, '字母没变就不必对照');
+  assert.doesNotMatch(analysisRequest(q, {
+    number: 1,
+    result: null,
+    answerText: '',
+    shuffleOptions: false
+  }), /我的作答/);
+  const essay = analysisRequest({
+    type: 'short'
+  }, {
+    number: 2,
+    result: {
+      correct: true
+    },
+    answerText: '很长的作答',
+    shuffleOptions: true
+  });
+  assert.match(essay, /答案要点/);
+  assert.doesNotMatch(essay, /我的作答|对照/);
 });

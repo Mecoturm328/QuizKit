@@ -15,6 +15,9 @@ TOP_FILES = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
     'update.py', 'update.config.json', '更新说明.txt', 'scripts/dev.mjs',
     'scripts/format.mjs', 'CLAUDE.md',
+    # HTTPS lives in its own compose file precisely because this package leaves
+    # compose.yaml alone: the overlay, its Caddyfile and the switch all ship here.
+    'compose.https.yaml', 'Caddyfile', 'enable-https.sh',
 ]
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
 PROTECTED = {'.env', '.data', '.qa-data', 'data', 'backups', 'node_modules',

@@ -122,4 +122,4 @@ done
 [ "$quizkit_complete" = 1 ] || fail '恢复已完成，但网站未通过健康检查。请检查 web 日志；不要删除数据卷。'
 printf '%s\n' '迁移恢复成功，网站已启动。默认只监听 AWS 本机 127.0.0.1:8088，可先通过 SSH 转发验收。' \
  '请用原账号登录，核对题库、错题、作答、图片和 AI 配置，再按指南切换域名。原 Windows 网站继续保持停止。' \
- "当前 Compose 项目名：$quizkit_project。后续请在这个目录使用 docker compose -p $quizkit_project 管理。"
+ "当前 Compose 项目名：${quizkit_project}。后续请在这个目录使用 docker compose -p $quizkit_project 管理。"

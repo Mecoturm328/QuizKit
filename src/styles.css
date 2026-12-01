@@ -2605,6 +2605,17 @@ svg  {
   padding:18px 0
 }
 
+.setting-note-warn  {
+  margin-top:12px;
+  padding:12px 14px;
+  font-size:0.75rem;
+  line-height:1.8;
+  color:var(--text);
+  background:color-mix(in srgb,#e3a008 14%,transparent);
+  border:1px solid color-mix(in srgb,#e3a008 40%,transparent);
+  border-radius:12px
+}
+
 .setting-note svg  {
   margin-top:2px
 }
@@ -4751,8 +4762,9 @@ svg  {
 }
 
 .practice-sheet::backdrop  {
-  background:#10272166;
-  backdrop-filter:blur(5px)
+  background:color-mix(in srgb,#102721 30%,transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);
+  backdrop-filter:blur(14px) saturate(1.2)
 }
 
 /* Desktop variant: a centred panel the user can drag to any size. The size is
@@ -4771,19 +4783,23 @@ svg  {
   resize:both
 }
 
+/* AI 对话卡片：消息区滚动，输入框固定在卡片底部；我发的在右，AI 的在左。 */
 .ai-chat  {
   display:flex;
   flex-direction:column;
   gap:10px;
-  margin-top:18px;
-  padding-top:16px;
-  border-top:1px solid var(--line)
+  min-height:0
 }
 
-.ai-chat .section-heading h3  {
+.ai-chat-head  {
   display:flex;
-  align-items:center;
-  gap:7px
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px
+}
+
+.ai-chat-head .text-button  {
+  flex:none
 }
 
 .ai-chat-scope  {
@@ -4796,12 +4812,12 @@ svg  {
 .ai-chat-list  {
   display:flex;
   flex-direction:column;
-  gap:12px;
-  max-height:340px;
-  min-height:76px;
+  gap:14px;
+  min-height:120px;
+  max-height:420px;
   overflow:auto;
   overscroll-behavior:contain;
-  padding:12px;
+  padding:14px;
   background:var(--input);
   border:1px solid var(--line);
   border-radius:16px
@@ -4818,45 +4834,111 @@ svg  {
 
 .ai-chat-message  {
   display:flex;
-  gap:10px;
+  gap:8px;
   align-items:flex-start
 }
 
-.ai-chat-message p  {
-  margin:0;
-  flex:1;
+.ai-chat-message.user  {
+  justify-content:flex-end
+}
+
+.ai-chat-bubble  {
   min-width:0;
+  max-width:min(88%,46rem);
+  padding:9px 13px;
+  color:var(--text);
+  background:var(--panel-solid);
+  border:1px solid var(--line);
+  border-radius:16px
+}
+
+.ai-chat-message.assistant .ai-chat-bubble  {
+  border-top-left-radius:5px
+}
+
+.ai-chat-message.user .ai-chat-bubble  {
+  color:var(--panel-solid);
+  background:var(--accent);
+  border-color:var(--accent);
+  border-top-right-radius:5px
+}
+
+.ai-chat-message.user .inline-code  {
+  background:color-mix(in srgb,var(--panel-solid) 22%,transparent)
+}
+
+.ai-chat-bubble p  {
+  margin:0;
   white-space:pre-wrap;
   word-break:break-word;
   font-size:0.84375rem;
   line-height:1.75
 }
 
+.ai-chat-bubble .code-block  {
+  margin:0.5rem 0
+}
+
 .ai-chat-message.pending p  {
   display:flex;
   flex-wrap:wrap;
   align-items:center;
-  gap:7px
-}
-
-.ai-chat-message.pending p  {
+  gap:7px;
   color:var(--muted)
 }
 
-.ai-chat-role  {
+.ai-chat-avatar  {
   flex:none;
-  min-width:30px;
-  padding:2px 7px;
-  font-size:0.71875rem;
-  text-align:center;
-  border-radius:8px;
-  background:var(--accent-soft);
-  color:var(--accent-dark)
+  display:grid;
+  place-items:center;
+  width:28px;
+  height:28px;
+  border-radius:9px;
+  font-size:0.6875rem;
+  font-weight:700;
+  color:var(--accent-dark);
+  background:var(--accent-soft)
 }
 
-.ai-chat-message.user .ai-chat-role  {
-  background:var(--line);
-  color:var(--muted)
+.ai-chat-footer  {
+  display:grid;
+  gap:8px
+}
+
+.ai-chat-quick  {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:10px
+}
+
+.ai-chat-quick-hint  {
+  color:var(--muted);
+  font-size:0.75rem
+}
+
+.ai-chat-quick-button  {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 11px;
+  font:inherit;
+  font-size:0.75rem;
+  font-weight:600;
+  color:var(--accent-dark);
+  background:var(--accent-soft);
+  border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);
+  border-radius:999px;
+  cursor:pointer
+}
+
+.ai-chat-quick-button:hover:not(:disabled)  {
+  background:color-mix(in srgb,var(--accent) 22%,var(--accent-soft))
+}
+
+.ai-chat-quick-button:disabled  {
+  opacity:.5;
+  cursor:not-allowed
 }
 
 .ai-chat-compose  {
@@ -4868,7 +4950,7 @@ svg  {
 .ai-chat-compose textarea  {
   flex:1;
   min-width:0;
-  resize:vertical;
+  resize:none;
   min-height:46px;
   max-height:160px;
   padding:11px 13px;
@@ -4887,6 +4969,96 @@ svg  {
 
 .ai-chat-compose .primary  {
   flex:none
+}
+
+/* AI 弹窗里：卡片铺满弹窗，消息区吃掉剩余高度，输入区贴在底部。 */
+.ai-sheet[open]  {
+  display:flex;
+  flex-direction:column;
+  overflow:hidden
+}
+
+.ai-sheet .practice-sheet-header  {
+  flex:none
+}
+
+.ai-sheet .practice-sheet-body  {
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column
+}
+
+.ai-sheet .ai-chat  {
+  flex:1
+}
+
+.ai-sheet .ai-chat-list  {
+  flex:1;
+  max-height:none
+}
+
+/* 手机底部弹层原本按内容撑高；给它固定高度，输入框才会贴在底部。 */
+.ai-sheet:not(.practice-sheet-resizable)  {
+  height:calc(100dvh - 32px - env(safe-area-inset-top,0px))
+}
+
+/* 打开 AI 解析的按钮：右侧练习进度下方，绿色实心，只有图标和文字。 */
+.ai-launch  {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  width:100%;
+  padding:10px 14px;
+  font:inherit;
+  font-size:0.875rem;
+  font-weight:600;
+  color:var(--panel-solid);
+  background:var(--accent);
+  border:0;
+  border-radius:12px;
+  box-shadow:0 3px 10px color-mix(in srgb,var(--accent) 28%,transparent);
+  cursor:pointer;
+  transition:background .15s,box-shadow .15s
+}
+
+.ai-launch:hover  {
+  background:color-mix(in srgb,var(--accent) 85%,#000);
+  box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 38%,transparent)
+}
+
+.ai-launch:focus-visible  {
+  outline:2px solid var(--text);
+  outline-offset:2px
+}
+
+.ai-launch-inline  {
+  display:flex;
+  justify-content:flex-end;
+  margin-top:14px
+}
+
+.ai-launch-inline .ai-launch  {
+  width:auto
+}
+
+@media(prefers-reduced-motion:reduce)  {
+  .ai-launch  {
+    transition:none
+  }
+}
+
+/* 题库自带的解析：作答后显示在题目卡片底部。 */
+.quiz-card>.reference-explanation  {
+  margin-top:22px;
+  padding-top:18px;
+  border-top:1px solid var(--line)
+}
+
+.quiz-card>.reference-explanation p  {
+  font-size:0.9375rem;
+  line-height:1.8
 }
 
 .analysis-trigger  {
@@ -6095,5 +6267,88 @@ svg  {
 @container (max-width:9.5rem)  {
   .practice-viewport-sidebar .question-type-group .question-dots  {
     grid-template-columns:repeat(4,minmax(0,1fr))
+  }
+}
+
+/* —— 动效 ——————————————————————————————————————————————————————————————
+   题库设置菜单从「⋯」按钮处弹出并收起；确认弹窗淡入缩放；页面切换交叉淡化。
+   系统设置了减少动态效果时全部关闭。 */
+.bank-menu  {
+  transform-origin:top right;
+  animation:popup-in .16s cubic-bezier(.2,.8,.3,1) both
+}
+
+.bank-menu.closing  {
+  pointer-events:none;
+  animation:popup-out .14s ease-in both
+}
+
+.modal-scrim  {
+  animation:scrim-in .18s ease both
+}
+
+.modal  {
+  animation:popup-in .2s cubic-bezier(.2,.8,.3,1) both
+}
+
+@keyframes popup-in  {
+  from  {
+    opacity:0;
+    transform:translateY(-4px) scale(.96)
+  }
+  to  {
+    opacity:1;
+    transform:none
+  }
+}
+
+@keyframes popup-out  {
+  from  {
+    opacity:1;
+    transform:none
+  }
+  to  {
+    opacity:0;
+    transform:translateY(-4px) scale(.96)
+  }
+}
+
+@keyframes scrim-in  {
+  from  {
+    opacity:0
+  }
+  to  {
+    opacity:1
+  }
+}
+
+/* 页面切换：支持 View Transitions 的浏览器交叉淡化整页（侧栏不变，看起来只有
+   内容在渐变）；不支持时新页面淡入，见 main.jsx 的 setPage。 */
+::view-transition-old(root),::view-transition-new(root)  {
+  animation-duration:.22s;
+  animation-timing-function:ease
+}
+
+html:not(.view-transitions) .content  {
+  animation:page-enter .22s ease both
+}
+
+@keyframes page-enter  {
+  from  {
+    opacity:0;
+    transform:translateY(6px)
+  }
+  to  {
+    opacity:1;
+    transform:none
+  }
+}
+
+@media(prefers-reduced-motion:reduce)  {
+  .bank-menu,.bank-menu.closing,.modal,.modal-scrim,html:not(.view-transitions) .content  {
+    animation:none
+  }
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*)  {
+    animation:none
   }
 }

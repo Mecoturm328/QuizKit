@@ -1,4 +1,4 @@
-import { ALargeSmall, ArrowDownToLine, Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Sun, Target } from 'lucide-react';
+import { ALargeSmall, ArrowDownToLine, Check, CheckCircle2, Eye, EyeOff, Laptop, Link2, Loader2, Moon, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Sun, Target } from 'lucide-react';
 import { Modal, Spinner, Toggle } from './ui';
 import { api } from './api';
 import useInstallPrompt from './useInstallPrompt';
@@ -102,7 +102,12 @@ export default function SettingsPage({
     </span>
   </button>)}</div><div className="setting-note"><SlidersHorizontal size={16} />「跟随系统」沿用浏览器和手机系统的文字大小设置。其余档位在系统字号的基础上继续放大或缩小，不会覆盖你在系统里调大的字。</div></section><section className="settings-card glass"><div className="section-heading">
     <h2><Smartphone size={20} />安装到设备</h2>
-  </div><p className="setting-hint">安装后从主屏幕或桌面直接打开，没有浏览器地址栏，和原生应用一样。题目与进度仍然保存在服务器，换设备登录即可继续。</p>{installed ? <div className="setting-note"><CheckCircle2 size={16} />已经以应用方式运行。</div> : <>{canInstall && <button type="button" className="secondary" onClick={async () => {
+  </div><p className="setting-hint">安装后从主屏幕或桌面直接打开，没有浏览器地址栏，和原生应用一样。题目与进度仍然保存在服务器，换设备登录即可继续。</p>{installed ? <div className="setting-note"><CheckCircle2 size={16} />已经以应用方式运行。</div> : !window.isSecureContext ? <>
+        {/* 浏览器只在 HTTPS（或本机 localhost）上提供安装，HTTP 地址上安装按钮和菜单项都不会出现。
+            这里按当前地址直接说明，而不是列出照做也找不到的步骤。 */}
+        <div className="setting-note setting-note-warn"><ShieldAlert size={16} />当前通过 HTTP 访问（{window.location.host}），浏览器不允许把网站安装成应用，菜单里也不会出现「安装应用」。需要给网站配置 HTTPS 后，这里才会出现「安装到设备」：部署在有公网 IP 的 Linux 服务器上时，管理员先放行 TCP 80、443，再在 QuizKit 目录运行 sh enable-https.sh，它会用「公网IP.sslip.io」自动申请证书。</div>
+        <div className="setting-note"><SlidersHorizontal size={16} />配好 HTTPS 之前，可以先放一个快捷方式：电脑版 Chrome 菜单 →「投放、保存和分享」→「创建快捷方式」，勾选「在窗口中打开」；手机 Chrome 菜单 →「添加到主屏幕」；iPhone Safari：分享 →「添加到主屏幕」。快捷方式打开的仍是网页，不能离线使用。</div>
+      </> : <>{canInstall && <button type="button" className="secondary" onClick={async () => {
               const outcome = await install();
               if (outcome === 'accepted') notify('已安装到设备');
             }}><ArrowDownToLine size={16} />安装到设备</button>}<div className="setting-note"><SlidersHorizontal size={16} />Android Chrome / Edge：菜单 →「安装应用」或「添加到主屏幕」。iPhone Safari：分享 →「添加到主屏幕」。电脑版 Chrome / Edge：地址栏右侧的安装图标。</div><div className="setting-note"><ShieldCheck size={16} />浏览器只对 HTTPS 站点（以及本机 localhost）提供安装，内网 HTTP 地址不会出现安装入口。</div></>}</section><form className="settings-card glass" onSubmit={async e => {

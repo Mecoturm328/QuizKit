@@ -1,5 +1,31 @@
 import { BookOpen, Layers, Loader2, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+// Keeps a conditionally rendered popup mounted long enough to play its exit
+// animation after `open` turns false. Returns [mounted, closing]. With reduced
+// motion it unmounts at once, since there is nothing to wait for.
+export function usePresence(open, duration = 150) {
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return undefined;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setMounted(false);
+      return undefined;
+    }
+    setClosing(true);
+    const timer = setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, duration);
+    return () => clearTimeout(timer);
+  }, [open, duration]);
+  return [mounted || open, closing && !open];
+}
 export function Logo() {
   return <div className="brand">
     <span className="logo"><Layers size={25} /></span>

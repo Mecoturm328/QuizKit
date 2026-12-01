@@ -1,5 +1,5 @@
 QuizKit 覆盖更新包
-版本：V4.2 · update.py、代码框高亮与练习进度（含此前更新）
+版本：V4.3 · update.py 交互界面、AI 解析对话卡片与界面动效（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
@@ -22,10 +22,10 @@ QuizKit 覆盖更新包
    脚本的 protect 列表会保住这个文件。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.2.0-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.3.0-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.2.0-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.3.0-update.zip" -d .
 
 二、Docker 部署：用 update.py 更新
 
@@ -50,11 +50,17 @@ unzip -o "/更新包的完整路径/QuizKit-4.2.0-update.zip" -d .
 
 首次使用：把 update.py 和 update.config.json 两个文件拷到服务器上，直接运行
 python3 update.py
-配置里还没有仓库地址时，脚本会先问你仓库地址和分支（内网 Gitea、GitLab、GitHub
-或 SSH 远端都可以），存好后接着执行这次更新，不需要先手工编辑 JSON。
-想重新设置：python3 update.py --configure
-配置文件会被写成权限 600。没有终端可问时（cron 等）脚本不会卡在提问上，会直接
-报错并提示用 --configure。
+配置里还没有仓库地址时，脚本直接打开仓库配置页（内网 Gitea、GitLab、GitHub 或
+SSH 远端都可以）：↑↓ 选择、回车编辑，选「保存」后接着执行这次更新，不需要先手工
+编辑 JSON。
+之后每次运行都会先显示当前的仓库、分支、访问方式和部署目录，询问「是否需要修改
+仓库配置、账号等？」：回车按原配置更新，选 2 修改，Esc 或选 3 退出。
+  · 跳过这一问直接更新：python3 update.py --yes
+  · 只改配置不更新：python3 update.py --configure
+  · Windows 退回逐行提问（输入序号，回车默认 1）；Linux/macOS 上终端显示不正常时，
+    可用 TERM=dumb python3 update.py 同样退回逐行提问。
+配置文件会被写成权限 600。没有终端可问时（cron、管道等）从不询问：配置好了就直接
+更新，还没配置就报错并提示用 --configure，不会卡在提问上。
 仓库还没设置时 --dry-run 会直接拒绝，不会先问你再写配置（它承诺不改动任何文件）；
 要先空跑一遍，请先用 --configure 设置好。
 
@@ -66,10 +72,11 @@ python3 update.py
     代价是令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），并且会
     短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 密钥没有这两个问题。
 
-令牌填错了：再跑一次 python3 update.py --configure，地址和分支回车跳过，到令牌
-那一问输入正确的即可。已经存过令牌时，那一问回车表示保留原值。
-  · 改用 SSH 部署密钥：在地址那一问填 git@主机:组织/仓库.git，令牌自动去掉。
-  · 仍用 HTTPS 但改成公开仓库或凭据助手：在令牌那一问输入 - 清除。
+令牌填错了：运行 python3 update.py，启动时那一问选「修改仓库与访问方式」（或直接
+--configure），在配置页选「访问令牌」→「输入新令牌」，再选「保存」。
+  · 改用 SSH 部署密钥：把仓库地址改成 git@主机:组织/仓库.git，保存时令牌自动去掉。
+  · 仍用 HTTPS 但改成公开仓库或凭据助手：选「访问令牌」→「清除已保存的令牌」；
+    Windows 的逐行提问里则在令牌那一问输入 - 清除。
   · 地址改到另一台主机时，原来的令牌不会带过去，脚本会提示并重新问。
 拉取失败时报错里也会提示用 --configure 重新设置。也可以直接编辑
 update.config.json 的 source.token。
@@ -136,6 +143,29 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 原来使用 pnpm dev 或 pnpm preview 的，继续使用相同命令；原来由服务管理器启动的，重启对应网站服务。不要对现有数据库运行 seed 或初始化命令。
 
 五、本次更新
+
+V4.3：
+- update.py 的仓库配置改成终端里的选择界面（参照 Claude Code：圆角框、❯ 指针、
+  底部按键提示，令牌输入显示成 •）；每次运行都会先列出当前的仓库、分支、访问
+  方式和部署目录，询问是否需要修改。Windows 和 TERM=dumb 退回逐行提问；cron、
+  管道从不询问；--yes 跳过询问直接更新。
+- 题库自带的参考答案与解析，作答后重新显示在题目卡片底部。
+- 「AI 解析」改为右侧练习进度下方的绿色按钮（手机在底栏中间），点开后背景虚化，
+  弹出对话卡片：输入框固定在底部，右上方有「发送题目并解析」，我的消息在右、AI
+  的回复在左。原来单独的「生成解析」并入对话。
+- 代码框换成浅灰底加标签栏，亮色、暗色主题下都能看清边界。
+- 题库设置菜单、确认弹窗有了弹出与收起动画；页面切换改为渐变过渡。系统设置了
+  「减少动态效果」时不播放。
+- 「偏好设置 → 安装到设备」在 HTTP 访问时直接说明不能安装的原因和替代办法。
+  浏览器只允许在 HTTPS 站点上安装网页应用，用 http://IP 访问时安装入口不会出现。
+- 新增 enable-https.sh，一条命令启用 HTTPS：用免费的「公网IP.sslip.io」当域名，
+  Caddy 自动申请、续期证书，之后就能安装成应用。先在 AWS 安全组放行 TCP 80 和 443
+  （来源 0.0.0.0/0），并给实例关联弹性 IP（否则停机再启动后 IP 会变、网址失效），
+  更新完成后在 QuizKit 目录运行：
+      sh enable-https.sh
+  先申请证书、从公网确认 443 能通，才把 8088 收回到本机；失败或中途按 Ctrl+C 都会
+  自动撤销，网站保持原样。sh enable-https.sh --off 可以关闭。详见 README「启用 HTTPS」。
+- 用 HTTPS 访问时登录 Cookie 改名为 __Host-clarity_session，换到 HTTPS 网址后需要重新登录。
 
 V4.2：
 - 更新脚本改为 update.py + update.config.json，首次运行直接问仓库地址，详见第二节。

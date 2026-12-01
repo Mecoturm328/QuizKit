@@ -1,6 +1,9 @@
+/* 纵向弹性布局：进度卡片占满剩余高度并在内部滚动，AI 解析按钮固定在它下方。 */
 .practice-side.practice-viewport-sidebar  {
   align-self:stretch;
-  display:block;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
   min-width:0;
   min-height:0;
   height:100%;
@@ -11,7 +14,7 @@
 .practice-viewport-sidebar>.practice-navigation  {
   display:flex;
   flex-direction:column;
-  height:100%;
+  flex:1;
   min-height:0;
   overflow:hidden;
 }
@@ -31,4 +34,8 @@
 .practice-viewport-sidebar .dot-legend  {
   margin-top:12px;
   padding-top:12px;
+}
+
+.practice-viewport-sidebar>.ai-launch  {
+  flex:none
 }

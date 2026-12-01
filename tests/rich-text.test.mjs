@@ -263,7 +263,7 @@ test('题库：成对的单反引号是代码本身——模板字符串、命�
   const rich = await readFile(new URL('../src/RichText.jsx', import.meta.url), 'utf8');
   assert.match(rich, /source = 'bank'/, '默认按题库处理');
   assert.match(rich, /ai \? <InlineText/, '行内代码只在 source="ai" 时解析');
-  for (const [file, needle] of [['Practice.jsx', 'RichText source="ai" text={analysis.text}'], ['AIChat.jsx', 'RichText source="ai" text={m.content}'], ['ReferenceContent.jsx', '<RichText text={reference.explanation} />']]) {
+  for (const [file, needle] of [['AIChat.jsx', 'RichText source="ai" text={m.content}'], ['ReferenceContent.jsx', '<RichText text={reference.explanation} />']]) {
     assert.ok((await readFile(new URL(`../src/${file}`, import.meta.url), 'utf8')).includes(needle), `${file} 用错了来源`);
   }
 });

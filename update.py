@@ -28,16 +28,19 @@ rewrites files inside it: an interrupted run is still recoverable afterwards.
     python3 update.py --project NAME  # the deployment used `docker compose -p NAME`
 """
 import argparse
+import codecs
 import datetime as dt
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.parse
 
 PROTOCOL = 2
@@ -724,7 +727,7 @@ def repository_host(url):
     return match.group(1).lower() if match else ''
 
 
-def configure(config, config_path):
+def configure_lines(config, config_path):
     """Ask for the repository and how to reach it, then save the config.
 
     Deliberately plain prompts rather than a full-screen interface: this runs
@@ -785,6 +788,493 @@ def configure(config, config_path):
     return config
 
 
+# ── Interactive terminal UI ──────────────────────────────────────────────────
+#
+# Drawn inline the way Claude Code draws its prompts: a rounded box, a ❯
+# pointer, an accent colour and a dim line of key hints, redrawn in place below
+# the cursor instead of taking over the screen, so everything the update prints
+# afterwards stays in the scrollback with it.
+#
+# Standard library only: termios for key-by-key input and ANSI escapes for
+# drawing. That is POSIX; on Windows, through a pipe, or with TERM=dumb the
+# same questions are asked line by line instead (configure_lines and
+# confirm_lines), which is also what the tests drive through pipes.
+
+ACCENT = '\x1b[38;5;173m'  # Claude's terracotta, the nearest 256-colour
+
+
+def interactive():
+    """A person is at the keyboard: both ends are a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def tui_available():
+    if os.name != 'posix' or not interactive():
+        return False
+    if os.environ.get('TERM', 'dumb') == 'dumb':
+        return False
+    try:
+        import termios  # noqa: F401
+        import tty  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+class Paint:
+    """ANSI styles. NO_COLOR removes the colours but keeps bold, dim and inverse."""
+
+    def __init__(self):
+        colour = 'NO_COLOR' not in os.environ
+        self.reset = '\x1b[0m'
+        self.bold = '\x1b[1m'
+        self.dim = '\x1b[2m'
+        self.inverse = '\x1b[7m'
+        self.accent = ACCENT if colour else ''
+        self.green = '\x1b[32m' if colour else ''
+        self.yellow = '\x1b[33m' if colour else ''
+
+
+def text_width(text):
+    """Columns the text occupies: CJK and other wide characters take two."""
+    width = 0
+    for ch in text:
+        if unicodedata.combining(ch) or ch in '​‌‍️':
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1
+    return width
+
+
+def clip(text, width):
+    """At most `width` columns of text, marking a cut with …."""
+    if width <= 0:
+        return ''
+    if text_width(text) <= width:
+        return text
+    out, used = '', 0
+    for ch in text:
+        w = text_width(ch)
+        if used + w > width - 1:
+            break
+        out += ch
+        used += w
+    return out + '…'
+
+
+def clip_left(text, width):
+    """Like clip, but keeps the end: for paths, whose file name matters most."""
+    if text_width(text) <= width:
+        return text
+    out, used = '', 0
+    for ch in reversed(text):
+        w = text_width(ch)
+        if used + w > width - 1:
+            break
+        out = ch + out
+        used += w
+    return '…' + out
+
+
+def compose(parts, width, paint):
+    """Styled (style, text) parts cut to `width` columns, and the columns used.
+
+    Every drawn line goes through here, so none is wider than the terminal:
+    a line that wrapped would break the line count the redraw relies on."""
+    out, used = [], 0
+    for style, text in parts:
+        if not text:
+            continue
+        piece = clip(text, width - used)
+        if not piece:
+            break
+        used += text_width(piece)
+        out.append(f'{style}{piece}{paint.reset}' if style else piece)
+    return ''.join(out), used
+
+
+def box(rows, width, border, paint):
+    """A rounded box around rows of parts, `width` columns wide in all."""
+    inner = width - 4
+    lines = [f'{border}╭{"─" * (width - 2)}╮{paint.reset}']
+    for parts in rows:
+        body, used = compose(parts, inner, paint)
+        lines.append(f'{border}│{paint.reset} {body}{" " * (inner - used)} {border}│{paint.reset}')
+    lines.append(f'{border}╰{"─" * (width - 2)}╯{paint.reset}')
+    return lines
+
+
+class Screen:
+    """A block of lines drawn below the cursor and redrawn in place."""
+
+    def __init__(self):
+        self.height = 0
+
+    def draw(self, lines):
+        out = sys.stdout
+        if self.height:
+            out.write(f'\x1b[{self.height}A\r')
+        out.write('\x1b[J' + '\n'.join(lines) + '\n')
+        out.flush()
+        self.height = len(lines)
+
+    def clear(self):
+        if self.height:
+            sys.stdout.write(f'\x1b[{self.height}A\r\x1b[J')
+            sys.stdout.flush()
+        self.height = 0
+
+
+class Keys:
+    """Key presses from a terminal in cbreak mode, decoded to names or characters."""
+
+    SEQUENCES = {b'A': 'up', b'B': 'down', b'C': 'right', b'D': 'left', b'H': 'home', b'F': 'end',
+                 b'1~': 'home', b'7~': 'home', b'4~': 'end', b'8~': 'end', b'3~': 'delete', b'Z': 'shift-tab'}
+    CONTROL = {b'\r': 'enter', b'\n': 'enter', b'\x7f': 'backspace', b'\x08': 'backspace', b'\t': 'tab',
+               b'\x01': 'home', b'\x05': 'end', b'\x15': 'kill', b'\x10': 'up', b'\x0e': 'down'}
+
+    def __init__(self, fd):
+        self.fd = fd
+        self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
+
+    def _byte(self, timeout=None):
+        if timeout is not None and not select.select([self.fd], [], [], timeout)[0]:
+            return None
+        byte = os.read(self.fd, 1)
+        if not byte:
+            raise UpdateError('输入已结束，配置未完成。')
+        return byte
+
+    def read(self):
+        byte = self._byte()
+        if byte == b'\x1b':
+            # A lone Esc, or the start of an arrow-key sequence that arrives
+            # in the same burst. 50 ms tells them apart.
+            follow = self._byte(0.05)
+            if follow is None:
+                return 'esc'
+            if follow not in (b'[', b'O'):
+                return None
+            sequence = b''
+            while True:
+                more = self._byte(0.05)
+                if more is None:
+                    break
+                sequence += more
+                if 0x40 <= more[0] <= 0x7e:
+                    break
+            return self.SEQUENCES.get(sequence)
+        if byte in self.CONTROL:
+            return self.CONTROL[byte]
+        if byte == b'\x04':
+            raise UpdateError('输入已结束，配置未完成。')
+        text = self.decoder.decode(byte)
+        while not text:
+            text = self.decoder.decode(self._byte())
+        return text if text.isprintable() else None
+
+
+class RawInput:
+    """Key-by-key input with the cursor hidden; always restored on the way out."""
+
+    def __enter__(self):
+        import termios
+        import tty
+        self.termios = termios
+        self.fd = sys.stdin.fileno()
+        self.saved = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+        sys.stdout.write('\x1b[?25l')
+        sys.stdout.flush()
+        return Keys(self.fd)
+
+    def __exit__(self, *exception):
+        self.termios.tcsetattr(self.fd, self.termios.TCSADRAIN, self.saved)
+        sys.stdout.write('\x1b[?25h')
+        sys.stdout.flush()
+
+
+class Tui:
+    def __init__(self):
+        self.paint = Paint()
+
+    @staticmethod
+    def width():
+        columns = shutil.get_terminal_size((80, 24)).columns
+        return max(24, min(columns - 1, 76))
+
+    def line(self, parts):
+        return compose(parts, self.width(), self.paint)[0]
+
+    def header(self, title, rows):
+        """The fixed box at the top of a page, printed once and left in place."""
+        p = self.paint
+        body = [[(p.bold, '✻ ' + title)]] + [[]] * bool(rows) + rows
+        for line in box(body, self.width(), p.accent, p):
+            say(line)
+
+    def choose(self, title, options, default=0, hint='↑↓ 选择 · Enter 确认 · Esc 退出',
+               numbered=True, note=None, footer=None):
+        """Pick one of options [(label, detail)]. Returns its index, or None on Esc."""
+        p = self.paint
+        index = default
+        label_width = max(text_width(label) for label, _ in options)
+        screen = Screen()
+        with RawInput() as keys:
+            while True:
+                lines = [self.line([(p.bold, ' ' + title)])] if title else []
+                for i, (label, detail) in enumerate(options):
+                    here = i == index
+                    number = f'{i + 1}. ' if numbered else ''
+                    text = f' {"❯" if here else " "} {number}{label}'
+                    parts = [(p.accent + p.bold if here else '', text)]
+                    if detail:
+                        gap = ' ' * (label_width - text_width(label) + 3)
+                        parts.append((p.accent if here else p.dim, gap + detail))
+                    lines.append(self.line(parts))
+                for extra in footer or []:
+                    lines.append(self.line([(p.dim, '   ' + extra)]))
+                if note:
+                    lines.append(self.line([(p.yellow, ' ' + note)]))
+                lines.append('')
+                lines.append(self.line([(p.dim, ' ' + hint)]))
+                screen.draw(lines)
+                key = keys.read()
+                if key in ('up', 'shift-tab'):
+                    index = (index - 1) % len(options)
+                elif key in ('down', 'tab'):
+                    index = (index + 1) % len(options)
+                elif key == 'enter':
+                    break
+                elif key == 'esc':
+                    index = None
+                    break
+                elif numbered and key and key.isdigit() and 1 <= int(key) <= len(options):
+                    index = int(key) - 1
+                    break
+        screen.clear()
+        return index
+
+    def text_input(self, label, value='', secret=False, hint='Enter 确认 · Esc 返回', placeholder=''):
+        """Edit one line of text in a Claude Code style input box.
+
+        Returns the stripped text, or None on Esc. A secret is drawn as •, so
+        it never reaches the screen or the scrollback."""
+        p = self.paint
+        chars = list(value)
+        cursor = len(chars)
+        screen = Screen()
+        with RawInput() as keys:
+            while True:
+                width = self.width()
+                field = width - 6  # '│ > ' … ' │'
+                shown = ['•'] * len(chars) if secret else chars
+                start = 0
+                while text_width(''.join(shown[start:cursor])) > field - 2:
+                    start += 1
+                at = shown[cursor] if cursor < len(shown) else ' '
+                if chars:
+                    parts = [('', ''.join(shown[start:cursor])), (p.inverse, at), ('', ''.join(shown[cursor + 1:]))]
+                else:
+                    parts = [(p.inverse, ' '), (p.dim, placeholder)]
+                lines = [self.line([(p.bold, ' ' + label)])]
+                lines += box([[(p.accent, '> ')] + parts], width, p.dim, p)
+                lines.append(self.line([(p.dim, '  ' + hint)]))
+                screen.draw(lines)
+                key = keys.read()
+                if key == 'enter':
+                    result = ''.join(chars).strip()
+                    break
+                if key == 'esc':
+                    result = None
+                    break
+                if key == 'backspace' and cursor:
+                    del chars[cursor - 1]
+                    cursor -= 1
+                elif key == 'delete' and cursor < len(chars):
+                    del chars[cursor]
+                elif key == 'left':
+                    cursor = max(0, cursor - 1)
+                elif key == 'right':
+                    cursor = min(len(chars), cursor + 1)
+                elif key == 'home':
+                    cursor = 0
+                elif key == 'end':
+                    cursor = len(chars)
+                elif key == 'kill':
+                    del chars[:cursor]
+                    cursor = 0
+                elif key and len(key) == 1:
+                    chars.insert(cursor, key)
+                    cursor += 1
+        screen.clear()
+        return result
+
+    def done(self, question, answer):
+        """What an answered prompt collapses to, Claude Code style."""
+        p = self.paint
+        say(self.line([(p.dim, ' ' + question + ' '), (p.accent, '⎿ ' + answer)]))
+
+
+def describe_access(source):
+    url = source.get('url', '')
+    if not url:
+        return '未设置'
+    if url.startswith('http'):
+        return 'HTTPS · 令牌已保存（不显示）' if source.get('token') else 'HTTPS · 无令牌（公开仓库或凭据助手）'
+    return 'SSH 部署密钥'
+
+
+def summary_rows(config, target):
+    source = config.get('source') or {}
+    url = source.get('url', '')
+    first = not (target / marker_file(config)).is_file()
+    return [('仓库', redact(url) if url else '未设置'),
+            ('分支', source.get('branch') or 'master'),
+            ('访问', describe_access(source)),
+            ('部署', clip_left(str(target), 48) + ('（还没有部署，将执行初次部署）' if first else ''))]
+
+
+def ssh_hint(url):
+    host = url.split(':')[0]
+    return ['请确认服务器上已配置可读取该仓库的密钥，例如：',
+            "  ssh-keygen -t ed25519 -f ~/.ssh/deploy_key -N ''",
+            '  # 把 ~/.ssh/deploy_key.pub 加到仓库的 Deploy keys（只给读权限）',
+            '  ssh -T ' + host]
+
+
+def configure_tui(config, config_path):
+    """The repository settings page. Returns the saved config, or None if
+    the operator left without saving."""
+    tui = Tui()
+    p = tui.paint
+    source = dict(config.get('source') or {})
+    draft = {'url': source.get('url', ''), 'branch': source.get('branch') or 'master', 'token': source.get('token', '')}
+    name = config.get('name') or '项目'
+    tui.header(f'{name} 更新 · 仓库配置', [
+        [(p.dim, clip_left(str(config_path), tui.width() - 4))],
+        [(p.dim, '私有仓库推荐 SSH 部署密钥：服务器上不保存任何令牌。')],
+    ])
+    index, note = 0, None
+    while True:
+        https = draft['url'].startswith('http')
+        items = ['url', 'branch'] + (['token'] if https else []) + ['save', 'cancel']
+        rows = {
+            'url': ('仓库地址', redact(draft['url']) if draft['url'] else '未填写'),
+            'branch': ('分支', draft['branch']),
+            'token': ('访问令牌', '已设置（不显示）' if draft['token'] else '未设置 · 公开仓库或凭据助手'),
+            'save': ('保存', ''),
+            'cancel': ('放弃修改', ''),
+        }
+        footer = []
+        if draft['url'] and not https:
+            footer = ['使用 SSH 地址，不需要令牌。']
+        elif https:
+            footer = ['HTTPS 令牌保存在配置文件里（权限 600），并会短暂出现在 git 的命令行上。']
+        index = min(index, len(items) - 1)
+        choice = tui.choose('', [rows[item] for item in items], default=index, numbered=False, note=note,
+                            footer=footer, hint='↑↓ 选择 · Enter 编辑 · Esc 放弃')
+        note = None
+        if choice is None or items[choice] == 'cancel':
+            tui.done('仓库配置', '没有保存修改')
+            return None
+        index = choice
+        item = items[choice]
+        if item == 'url':
+            value = tui.text_input('仓库地址', draft['url'], placeholder='git@主机:组织/仓库.git 或 https://主机/组织/仓库.git')
+            if value == '':
+                note = '仓库地址不能为空。'
+            elif value is not None and value != draft['url']:
+                if draft['token'] and repository_host(value) != repository_host(draft['url']):
+                    draft['token'] = ''
+                    note = f'仓库主机变了（{repository_host(draft["url"]) or "未知"} → {repository_host(value) or "未知"}），原来的令牌不会带到新主机。'
+                draft['url'] = value
+        elif item == 'branch':
+            value = tui.text_input('分支', draft['branch'])
+            if value is not None:
+                draft['branch'] = value or 'master'
+        elif item == 'token':
+            if draft['token']:
+                action = tui.choose('访问令牌', [('输入新令牌', ''), ('清除已保存的令牌', '改为公开仓库或凭据助手'), ('返回', '')],
+                                    hint='↑↓ 选择 · Enter 确认 · Esc 返回')
+                if action == 1:
+                    draft['token'] = ''
+                    note = '令牌已清除，保存后生效。'
+                if action != 0:
+                    continue
+            value = tui.text_input('访问令牌', '', secret=True,
+                                   hint='Enter 确认 · Esc 返回 · 输入内容显示为 •')
+            if value:
+                draft['token'] = value
+        elif item == 'save':
+            if not draft['url']:
+                note = '请先填写仓库地址。'
+                continue
+            source['url'] = draft['url']
+            source['branch'] = draft['branch']
+            if draft['url'].startswith('http') and draft['token']:
+                source['token'] = draft['token']
+            else:
+                source.pop('token', None)
+            config['source'] = source
+            write_private_json(config_path, config)
+            tui.done('仓库配置', '已保存（文件权限 600）')
+            say(tui.line([(p.dim, f'   仓库 {redact(source["url"])} · 分支 {source["branch"]} · {describe_access(source)}')]))
+            if not draft['url'].startswith('http'):
+                for line in ssh_hint(draft['url']):
+                    say(tui.line([(p.dim, '   ' + line)]))
+            say('')
+            return config
+
+
+def configure(config, config_path):
+    """The settings page where the terminal can draw one, line prompts elsewhere.
+    Returns the saved config, or None if nothing was saved."""
+    if tui_available():
+        return configure_tui(config, config_path)
+    return configure_lines(config, config_path)
+
+
+CONFIRM_OPTIONS = [('不用，按以上配置更新', ''), ('修改仓库与访问方式', ''), ('退出', '')]
+CONFIRM_ACTIONS = ['go', 'edit', 'quit']
+
+
+def confirm_settings(config, target):
+    """Asked at every interactive start: show what will be used, offer to change it.
+    Returns 'go', 'edit' or 'quit'."""
+    name = config.get('name') or '项目'
+    rows = summary_rows(config, target)
+    if tui_available():
+        tui = Tui()
+        p = tui.paint
+        label = max(text_width(key) for key, _ in rows)
+        tui.header(f'{name} 更新', [[(p.dim, f'{key}{" " * (label - text_width(key))}   '), ('', value)] for key, value in rows])
+        choice = tui.choose('是否需要修改仓库配置、账号等？', CONFIRM_OPTIONS,
+                            hint='↑↓ 选择 · Enter 确认 · 数字键直接选 · Esc 退出')
+        action = 'quit' if choice is None else CONFIRM_ACTIONS[choice]
+        tui.done('是否需要修改仓库配置、账号等？', CONFIRM_OPTIONS[CONFIRM_ACTIONS.index(action)][0])
+        return action
+    return confirm_lines(name, rows)
+
+
+def confirm_lines(name, rows):
+    say('')
+    say(f'=== {name} 更新 ===')
+    for key, value in rows:
+        say(f'  {key}：{value}')
+    say('是否需要修改仓库配置、账号等？')
+    for i, (label, _) in enumerate(CONFIRM_OPTIONS, 1):
+        say(f'  {i}. {label}')
+    while True:
+        say('请输入序号（回车默认 1）：')
+        answer = sys.stdin.readline()
+        if answer == '':
+            raise UpdateError('输入已结束，未执行更新。')
+        answer = answer.strip() or '1'
+        if answer in ('1', '2', '3'):
+            return CONFIRM_ACTIONS[int(answer) - 1]
+        say('请输入 1、2 或 3。')
+
+
 def load_config(path):
     try:
         text = path.read_text(encoding='utf-8')
@@ -833,6 +1323,7 @@ def main(argv=None):
     parser.add_argument('--dry-run', action='store_true', help='只显示会执行的操作，不做任何改动')
     parser.add_argument('--status', action='store_true', help='报告上次运行的结果并退出')
     parser.add_argument('--configure', action='store_true', help='重新设置代码仓库地址与访问方式')
+    parser.add_argument('-y', '--yes', action='store_true', help='不询问是否修改配置，直接按现有配置更新')
     arguments = parser.parse_args(argv)
 
     script = Path(__file__).resolve()
@@ -861,11 +1352,30 @@ def main(argv=None):
                     f'请先运行 python3 update.py --configure，或直接编辑 {config_path} 的 source.url 和 source.branch。')
             # Without a terminal there is nobody to ask, so fail rather than
             # hang — this may be running from cron or a provisioning script.
-            if not sys.stdin.isatty():
+            if not interactive():
                 raise UpdateError(
                     '还没有设置代码仓库。请在终端里运行 python3 update.py --configure，'
                     f'或直接编辑 {config_path} 的 source.url 和 source.branch。')
             config = configure(config, config_path)
+            if config is None:
+                raise UpdateError('没有保存仓库配置，未执行更新。')
+        elif arguments.dry_run:
+            # Nothing may be written, so there is nothing to offer; just say
+            # which settings the dry run is using.
+            for key, value in summary_rows(config, target):
+                say(f'{key}：{value}')
+        elif interactive() and not arguments.yes:
+            # Every interactive run starts by showing what it will use and
+            # offering to change it. Cron and pipes are never asked: there is
+            # nobody to answer, and a question would hang them.
+            while True:
+                action = confirm_settings(config, target)
+                if action == 'go':
+                    break
+                if action == 'quit':
+                    say('已退出，未执行更新。')
+                    return 0
+                config = configure(config, config_path) or config
 
         previous = read_journal(journal)
         if previous.get('state') and previous['state'] not in FINAL_STATES:

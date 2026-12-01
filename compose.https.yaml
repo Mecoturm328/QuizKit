@@ -1,0 +1,35 @@
+# HTTPS：在 web 前面加一个 Caddy，自动申请并续期证书（Let's Encrypt，失败时自动改用 ZeroSSL）。
+#
+# 不要手动 -f 引用这个文件，也不用改它：运行 sh enable-https.sh，它会在 .env 里写好
+# COMPOSE_FILE 和 SITE_DOMAIN，之后 docker compose、start.sh、update.py 都会自动带上它；
+# sh enable-https.sh --off 再把它摘掉。放在单独的文件里而不是 compose.yaml 的 profile，
+# 是因为手动覆盖更新包刻意不带 compose.yaml，HTTPS 不能依赖用户手里那份 compose.yaml 的版本。
+services:
+  web:
+    environment:
+      # 只经由 HTTPS 访问后，登录 Cookie 才能加 Secure，并发送 HSTS。
+      COOKIE_SECURE: "true"
+      # 所有请求都从 Caddy 进来；不信任这一跳，登录限流就会把所有访客算成同一个 IP。
+      # 只信任一跳，并配合 enable-https.sh 把 web 端口收回到 127.0.0.1，外部无法伪造 X-Forwarded-For。
+      TRUST_PROXY: "1"
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      # 证书机构从公网访问 80（HTTP-01）或 443（TLS-ALPN-01）来验证域名，两个都要放行。
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?请运行 sh enable-https.sh 设置网站域名}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 证书和 ACME 账号存在卷里；没有它每次重建容器都要重新申请，很快会撞上证书机构的频率限制。
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  caddy_data:
+  caddy_config:

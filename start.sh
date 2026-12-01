@@ -37,4 +37,10 @@ esac
 docker compose up -d --build
 actual_address=$(docker compose port web 3001)
 actual_port=${actual_address##*:}
-echo "QuizKit 地址：http://localhost:$actual_port（首次启动请等待数据库健康检查通过）。"
+site_domain=$(awk 'index($0, "SITE_DOMAIN=") == 1 { v = substr($0, 13) } END { print v }' .env | tr -d '\r"'"'")
+if [ -n "$site_domain" ] && docker compose ps -q caddy 2>/dev/null | grep -q .; then
+  echo "QuizKit 地址：https://${site_domain}（服务器本机可用 http://localhost:${actual_port} 检查；首次启动请等待数据库健康检查通过）。"
+else
+  echo "QuizKit 地址：http://localhost:${actual_port}（首次启动请等待数据库健康检查通过）。"
+  echo '在公网服务器上可运行 sh enable-https.sh 一键启用 HTTPS（自动证书，可安装成应用）。'
+fi

@@ -11,6 +11,7 @@ import SettingsPage from './SettingsPage';
 import { api, download } from './api';
 import useInstallPrompt from './useInstallPrompt';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useState } from 'react';
 import './styles.css';
 import './theme-preview.css';
@@ -64,7 +65,7 @@ function App() {
   }, []);
   const [user, setUser] = useState(null),
     [boot, setBoot] = useState(true),
-    [page, setPage] = useState(startPage),
+    [page, setPageState] = useState(startPage),
     [banks, setBanks] = useState([]),
     [stats, setStats] = useState(null),
     [toast, setToast] = useState(null),
@@ -77,6 +78,16 @@ function App() {
     [collectionBank, setCollectionBank] = useState(null),
     [editorDirty, setEditorDirty] = useState(false),
     [pendingPage, setPendingPage] = useState(null);
+  // 页面切换渐变。支持 View Transitions 的浏览器由它在新旧页面之间交叉淡化
+  // （样式见 styles.css 的 ::view-transition）；不支持时 .content 按页面重新挂载
+  // 并淡入；系统设置了减少动态效果就直接切换。
+  const setPage = useCallback(next => {
+    if (!document.startViewTransition || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setPageState(next);
+      return;
+    }
+    document.startViewTransition(() => flushSync(() => setPageState(next)));
+  }, []);
   useEffect(() => {
     window.scrollTo({
       top: 0,
@@ -232,7 +243,7 @@ function App() {
     <LogOut size={16} />
   </button></div></div></aside>{mobileNav && <div className="nav-backdrop" onClick={() => setMobileNav(false)} />}<main className={'main ' + (page === 'practice' ? 'is-practicing' : '')}><button className="mobile-nav-trigger glass" aria-label="打开导航" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}>
               <Menu size={21} />
-            </button><div className={'content ' + (page === 'practice' ? 'practice-content' : '')}>
+            </button><div key={page} className={'content ' + (page === 'practice' ? 'practice-content' : '')}>
  {['home', 'banks'].includes(page) && <><div className="page-heading">
    <h1>{page === 'home' ? '学习空间' : '我的题库'}</h1>
    <div className="heading-actions">
@@ -325,6 +336,7 @@ function App() {
         }}>确认删除</button></div></Modal>}
  </>;
 }
+document.documentElement.classList.toggle('view-transitions', typeof document.startViewTransition === 'function');
 // Only in a production build: a service worker in front of the dev server
 // would serve stale modules and break hot reload.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

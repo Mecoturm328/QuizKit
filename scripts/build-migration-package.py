@@ -19,7 +19,8 @@ def add(source, target):
 
 top = ['Dockerfile', '.dockerignore', '.gitignore', '.env.example', 'compose.yaml',
        'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
-       'vite.config.js', 'README.md', 'CLAUDE.md', 'start.sh', 'start.ps1', 'update.py', 'update.config.json', '更新说明.txt']
+       'vite.config.js', 'README.md', 'CLAUDE.md', 'start.sh', 'start.ps1', 'update.py', 'update.config.json', '更新说明.txt',
+       'compose.https.yaml', 'Caddyfile', 'enable-https.sh']
 for name in top:
     add(root / name, 'aws/QuizKit/' + name)
 for folder in ['src', 'server', 'public', 'dist', 'tests', 'migration']:

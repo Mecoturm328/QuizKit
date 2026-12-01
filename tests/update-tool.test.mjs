@@ -226,7 +226,7 @@ function run(place, where, {
 // The first-run flow is defined by there being a real terminal to ask at, so a
 // pipe cannot exercise it: node's spawn never gives the child a tty. This runs
 // update.py on a pty and types the answers into it.
-const PTY_HELPER = `import os, pty, subprocess, sys
+const PTY_HELPER = `import os, pty, select, subprocess, sys, time
 
 directory, answers = sys.argv[1], sys.argv[2]
 master, slave = pty.openpty()
@@ -235,7 +235,14 @@ child = subprocess.Popen([sys.executable, 'update.py'] + sys.argv[3:], cwd=direc
 os.close(slave)
 os.write(master, answers.encode('utf-8'))
 seen = b''
-while True:
+# A program still asking after the answers ran out would otherwise hang the
+# whole test run; give up and report instead.
+deadline = time.time() + 20
+while time.time() < deadline:
+    if not select.select([master], [], [], 0.1)[0]:
+        if child.poll() is not None:
+            break
+        continue
     try:
         chunk = os.read(master, 4096)
     except OSError:
@@ -245,6 +252,10 @@ while True:
     seen += chunk
 os.close(master)
 sys.stdout.write(seen.decode('utf-8', 'replace'))
+if child.poll() is None:
+    child.kill()
+    child.wait()
+    sys.exit(98)
 sys.exit(child.wait())
 `;
 function runOnTerminal(place, where, answers, args = []) {
@@ -256,7 +267,9 @@ function runOnTerminal(place, where, answers, args = []) {
         PATH: place.bin + path.delimiter + process.env.PATH,
         XDG_STATE_HOME: place.state,
         FAKE_LOG: place.log,
-        FAKE_GIT_SOURCE: place.repo
+        FAKE_GIT_SOURCE: place.repo,
+        // Line prompts, whatever terminal the tests happen to run in.
+        TERM: 'dumb'
       }
     });
     let out = '';
@@ -267,6 +280,94 @@ function runOnTerminal(place, where, answers, args = []) {
       output: out
     }));
   });
+}
+
+// Drives the interactive screens: waits for a piece of text to be drawn, then
+// types the next keys, the way a person reads before pressing anything.
+// steps: [[waitFor, keys], ...]; keys '__STOP__' ends the run there.
+const TUI_DRIVER = String.raw`import fcntl, json, os, pty, select, struct, subprocess, sys, termios, time
+
+directory, steps, args = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3:]
+master, slave = pty.openpty()
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 90, 0, 0))
+child = subprocess.Popen([sys.executable, 'update.py'] + args, cwd=directory, stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+seen = b''
+
+def pump(timeout):
+    global seen
+    if select.select([master], [], [], timeout)[0]:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            return False
+        if not chunk:
+            return False
+        seen += chunk
+        return True
+    return child.poll() is None
+
+def finish(code):
+    sys.stdout.write(seen.decode('utf-8', 'replace'))
+    sys.exit(code)
+
+cursor = 0
+for wait, keys in steps:
+    if wait:
+        deadline = time.time() + 10
+        needle = wait.encode()
+        while needle not in seen[cursor:]:
+            if time.time() > deadline or (not pump(0.05) and child.poll() is not None):
+                child.kill()
+                sys.stdout.write('[driver] never saw: ' + wait + chr(10))
+                finish(99)
+        cursor = seen.index(needle, cursor) + len(needle)
+    if keys == '__STOP__':
+        settle = time.time() + 0.4
+        while time.time() < settle:
+            pump(0.05)
+        child.kill()
+        finish(0)
+    os.write(master, keys.encode())
+deadline = time.time() + 20
+while child.poll() is None and time.time() < deadline:
+    pump(0.05)
+if child.poll() is None:
+    # Still waiting for keys nobody will press: kill it before draining,
+    # since pump() keeps returning True while the child is alive.
+    child.kill()
+    child.wait()
+    finish(98)
+while pump(0.05):
+    pass
+finish(child.returncode)
+`;
+const ESC = '\u001b';
+const DOWN = ESC + '[B';
+function runTui(place, where, steps, args = []) {
+  return new Promise(resolve => {
+    const child = spawn('python3', ['-c', TUI_DRIVER, where, JSON.stringify(steps), ...args], {
+      cwd: where,
+      env: {
+        ...process.env,
+        PATH: place.bin + path.delimiter + process.env.PATH,
+        XDG_STATE_HOME: place.state,
+        FAKE_LOG: place.log,
+        FAKE_GIT_SOURCE: place.repo,
+        TERM: 'xterm-256color'
+      }
+    });
+    let out = '';
+    child.stdout.on('data', c => out += c);
+    child.stderr.on('data', c => out += c);
+    child.on('close', code => resolve({
+      code,
+      output: out
+    }));
+  });
+}
+async function savedSource(target) {
+  return JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8')).source;
 }
 async function calls(place) {
   if (!existsSync(place.log)) return [];
@@ -642,6 +743,142 @@ test('从 HTTPS 改成 SSH 地址时令牌自动去掉，不用另外清除', as
   const saved = JSON.parse(await readFile(path.join(target, 'update.config.json'), 'utf8'));
   assert.equal(saved.source.url, 'git@gitea.company.example:team/quizkit.git');
   assert.ok(!('token' in saved.source));
+});
+test('界面：首次运行打开仓库配置页，填好地址保存后接着更新', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place, {
+    source: {
+      url: '',
+      branch: 'master'
+    }
+  });
+  const result = await runTui(place, target, [['Enter 编辑', '\r'], ['Esc 返回', 'git@gitea.example:team/quizkit.git\r'], ['Enter 编辑', DOWN + DOWN + '\r']]);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /仓库配置/);
+  assert.match(result.output, /❯/, '应当是选择界面，而不是逐行提问');
+  const saved = await savedSource(target);
+  assert.equal(saved.url, 'git@gitea.example:team/quizkit.git');
+  assert.equal(saved.branch, 'master');
+  assert.equal((await stat(path.join(target, 'update.config.json'))).mode & 0o777, 0o600);
+  const cloned = (await calls(place)).find(line => line.startsWith('git clone'));
+  assert.ok(cloned?.includes('git@gitea.example:team/quizkit.git'), '保存后应当接着执行更新');
+});
+test('界面：首次运行在配置页放弃，就不更新、不写配置', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place, {
+    source: {
+      url: '',
+      branch: 'master'
+    }
+  });
+  const before = await readFile(path.join(target, 'update.config.json'), 'utf8');
+  const result = await runTui(place, target, [['Enter 编辑', ESC]]);
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /没有保存仓库配置/);
+  assert.equal(await readFile(path.join(target, 'update.config.json'), 'utf8'), before);
+  assert.deepEqual(await calls(place), []);
+});
+test('界面：每次启动先显示当前配置并询问，回车按原配置更新', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const before = await readFile(path.join(target, 'update.config.json'), 'utf8');
+  const result = await runTui(place, target, [['是否需要修改仓库配置', ''], ['Esc 退出', '\r']]);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /git\.example\.invalid\/team\/quizkit\.git/, '询问前要让人看到正在用的仓库');
+  assert.match(result.output, /不用，按以上配置更新/);
+  assert.equal(await readFile(path.join(target, 'update.config.json'), 'utf8'), before);
+  assert.ok((await calls(place)).some(line => line.startsWith('git clone')), '确认后应当执行更新');
+});
+test('界面：启动时选「修改」，改了分支保存后回到确认页，再按新分支更新', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const again = await runTui(place, target, [['Esc 退出', '2'], ['Enter 编辑', DOWN + '\r'], ['Esc 返回', '\u0015release\r'], ['Enter 编辑', DOWN + DOWN + '\r'], ['分支 release', ''], ['Esc 退出', '1']]);
+  assert.equal(again.code, 0, again.output);
+  assert.equal((await savedSource(target)).branch, 'release');
+  // 保存后回到确认页，确认页上显示的已经是新分支
+  const afterSave = again.output.slice(again.output.indexOf('已保存'));
+  assert.match(afterSave, /是否需要修改仓库配置/);
+  assert.match(afterSave, /release/);
+  const cloned = (await calls(place)).filter(line => line.startsWith('git clone')).at(-1);
+  assert.match(cloned, /--branch release/);
+});
+test('界面：启动时按 Esc 或选「退出」，不执行任何命令', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const viaEsc = await runTui(place, target, [['Esc 退出', ESC]]);
+  assert.equal(viaEsc.code, 0, viaEsc.output);
+  assert.match(viaEsc.output, /已退出，未执行更新/);
+  const viaThree = await runTui(place, target, [['Esc 退出', '3']]);
+  assert.equal(viaThree.code, 0, viaThree.output);
+  assert.deepEqual(await calls(place), []);
+});
+test('界面：HTTPS 令牌在输入框里显示成 •，保存后只在克隆时注入，从不出现在输出里', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place, {
+    source: {
+      url: 'https://gitea.example/team/quizkit.git',
+      branch: 'master'
+    }
+  });
+  const result = await runTui(place, target, [['Esc 退出', '2'], ['Enter 编辑', DOWN + DOWN + '\r'], ['Esc 返回', 'tok_TUI_SECRET\r'], ['已设置', DOWN + '\r'], ['已保存', ''], ['Esc 退出', '\r']]);
+  assert.equal(result.code, 0, result.output);
+  assert.doesNotMatch(result.output, /tok_TUI_SECRET/, '令牌不得出现在屏幕上');
+  assert.match(result.output, /•{14}/);
+  assert.equal((await savedSource(target)).token, 'tok_TUI_SECRET');
+  const cloned = (await calls(place)).find(line => line.startsWith('git clone'));
+  assert.ok(cloned.includes('tok_TUI_SECRET@gitea.example'));
+});
+test('界面：已存令牌可以选择清除；地址换到另一台主机时旧令牌自动丢掉', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place, {
+    source: {
+      url: 'https://gitea.example/team/quizkit.git',
+      branch: 'master',
+      token: 'tok_OLD'
+    }
+  });
+  const cleared = await runTui(place, target, [['Esc 退出', '2'], ['Enter 编辑', DOWN + DOWN + '\r'], ['清除已保存的令牌', '2'], ['令牌已清除', DOWN + '\r'], ['已保存', ''], ['Esc 退出', '3']]);
+  assert.equal(cleared.code, 0, cleared.output);
+  assert.ok(!('token' in (await savedSource(target))));
+  await writeFile(path.join(target, 'update.config.json'), await config(place, {
+    source: {
+      url: 'https://gitea.example/team/quizkit.git',
+      branch: 'master',
+      token: 'tok_OLD'
+    }
+  }));
+  const moved = await runTui(place, target, [['Esc 退出', '2'], ['Enter 编辑', '\r'], ['Esc 返回', '\u0015https://github.com/other/fork.git\r'], ['仓库主机变了', DOWN + DOWN + DOWN + '\r'], ['已保存', ''], ['Esc 退出', '3']]);
+  assert.equal(moved.code, 0, moved.output);
+  assert.doesNotMatch(moved.output, /tok_OLD/);
+  const saved = await savedSource(target);
+  assert.equal(saved.url, 'https://github.com/other/fork.git');
+  assert.ok(!('token' in saved), '旧主机的令牌不能带到新主机');
+});
+test('Windows 与 TERM=dumb：同样的询问退回逐行提问，回车默认按原配置更新', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const result = await runOnTerminal(place, target, '\n');
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /是否需要修改仓库配置/);
+  assert.match(result.output, /请输入序号（回车默认 1）/);
+  assert.doesNotMatch(result.output, /❯/, '逐行模式不画选择界面');
+  assert.ok((await calls(place)).some(line => line.startsWith('git clone')));
+  const quit = await runOnTerminal(place, target, '3\n');
+  assert.match(quit.output, /已退出，未执行更新/);
+});
+test('--yes 不询问；--dry-run 不询问但列出正在用的配置；管道输入从不询问', async t => {
+  const place = await sandbox(t);
+  const target = await existingDeployment(place);
+  const yes = await runTui(place, target, [], ['--yes']);
+  assert.equal(yes.code, 0, yes.output);
+  assert.doesNotMatch(yes.output, /是否需要修改仓库配置/);
+  const dry = await runTui(place, target, [], ['--dry-run']);
+  assert.equal(dry.code, 0, dry.output);
+  assert.doesNotMatch(dry.output, /是否需要修改仓库配置/);
+  assert.match(dry.output, /仓库：https:\/\/git\.example\.invalid/);
+  const piped = await run(place, target);
+  assert.equal(piped.code, 0, piped.output);
+  assert.doesNotMatch(piped.output, /是否需要修改仓库配置/, 'cron 和管道没人回答，问了就会挂住');
 });
 test('永远不执行 SQL、不删卷、不 down', async t => {
   const place = await sandbox(t);

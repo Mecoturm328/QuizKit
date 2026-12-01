@@ -28,6 +28,8 @@ PREFIX = 'QuizKit/'
 DEPLOY_FILES = [
     'Dockerfile', '.dockerignore', 'compose.yaml', '.env.example',
     'start.sh', 'start.ps1',
+    # Optional HTTPS front end, switched on by enable-https.sh.
+    'compose.https.yaml', 'Caddyfile', 'enable-https.sh',
 ]
 # Updating an existing install in place.
 UPDATE_FILES = ['update.py', 'update.config.json', '更新说明.txt']

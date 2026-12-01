@@ -90,6 +90,10 @@ HTTPS 令牌存在 `source.token` 而不是拼进 `url`：`authenticated()` 在�
 
 新版本用 `git clone --depth 1` 取，而不是对接某个 forge 的 API——Gitea、GitLab、GitHub、裸 SSH 远端都一样能用，认证就用服务器已有的 SSH key 或带 token 的地址。URL 里的凭据在所有输出里都会被 `redact()` 遮掉。
 
+**交互界面**（`update.py` 里「Interactive terminal UI」一节）照 Claude Code 的样子画在光标下方、原地重绘，不占满整屏，后面的更新日志和它留在同一段滚动记录里。只用标准库：`termios` 读按键、ANSI 转义画图，所以只在 POSIX 真终端上启用；Windows、管道、`TERM=dumb` 退回 `configure_lines` / `confirm_lines` 的逐行提问，问题和选项一一对应。每次启动的「是否需要修改配置」只在 stdin 和 stdout 都是终端、且没有 `--yes`/`--dry-run` 时出现——cron 和管道没人回答，问了就会挂住，`tests/update-tool.test.mjs` 里所有走管道的用例都在替这一点作证。
+
+画界面有三个容易踩的点：每一行都要先按显示宽度截断再输出（全角字符占两列），否则一行折行，重绘时「上移 N 行」就会少移、旧画面残留；令牌输入框只画 `•`，屏幕和滚动记录里都不能出现令牌；`RawInput` 退出时必须恢复终端设置（Ctrl+C 也一样），否则用户的 shell 会处在不回显的状态。测试用伪终端驱动（`TUI_DRIVER`，等到某段文字出现再按键），`TERM` 由测试显式指定，不依赖跑测试的环境。
+
 **不变量写死在代码里，配置改不动**：不执行 SQL、不动数据库服务、不删卷、不调用 `compose down`、不覆盖 `.env`/`backups/`/本地数据目录、不删除任何一份 `.old` 快照，备份缺失或大小不对就停。
 
 更新时整个项目会先完整复制成同级的 `<名字>.old`；已有的那份改名成 `.old.<时间戳>` 保留而不是删掉。合并是叠加覆盖、从不删文件，和原来手工合并更新包的效果一致。回滚时把 `.old` 叠回去，再把切换前打好标记的旧镜像标记回 compose 用的名字。
@@ -133,6 +137,12 @@ HTTPS 令牌存在 `source.token` 而不是拼进 `url`：`authenticated()` 在�
 
 桌面侧栏和手机答题卡共用 `Practice.jsx` 里同一份 `progressPanel`。格子外面包了一层 `.practice-progress-body`，它在桌面上是 `display:contents`——不生成盒子，格子区仍是侧栏 flex 布局的直接子项，`practice-sidebar.css` 照旧生效。手机答题卡里它变成左右两栏（左统计卡片、右格子），是否显示卡片用容器查询按答题卡实际宽度判断，阈值写成 rem 以便跟着字号走。桌面侧栏也是查询容器：窄侧栏配特大字号时三位数题号比格子还宽，退回每行 4 个。`tests/progress-grid.test.mjs` 守着这些规则，尺寸是在浏览器里按多种宽度和三档字号实测定下的。
 
+## 动效
+
+页面切换只能经由 `main.jsx` 的 `setPage`：它用 `document.startViewTransition` 包住状态更新做交叉淡化，不支持的浏览器由 `.content` 按页面重挂载后淡入，`prefers-reduced-motion` 时直接切换。直接调用 `setPageState` 会让那次切换没有渐变，`tests/practice-ai.test.mjs` 守着这一点。
+
+按条件渲染的弹出层要播退场动画，用 `ui.jsx` 的 `usePresence(open, ms)`：关闭后先保留 `ms` 毫秒、带上 `closing` 类并设为 `inert`，再卸载。所有动画都在 `prefers-reduced-motion: reduce` 下关闭。
+
 ## PWA
 
 `public/manifest.webmanifest` 和 `public/sw.js` 是静态文件，Vite 原样复制到 `dist/`，由 `express.static` 提供；SPA fallback 在它之后注册，不会抢走它们。
@@ -145,6 +155,21 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 
 浏览器只在安全上下文（HTTPS 或 localhost）注册 Service Worker，所以内网 HTTP 部署不会出现安装入口——这是浏览器的限制，不是配置问题。
 
+## HTTPS（enable-https.sh）
+
+`compose.https.yaml`（Caddy + web 的 `COOKIE_SECURE`/`TRUST_PROXY`）和 `Caddyfile` 是可选叠加层，由 `enable-https.sh` 写进 `.env` 的 `COMPOSE_FILE` 生效。几个刻意的选择，改之前先想清楚：
+
+- **单独的文件而不是 compose.yaml 里的 profile。** 手动覆盖更新包刻意不带 `compose.yaml`（不能覆盖用户的部署配置），放在 profile 里的话，手动更新的用户永远拿不到 Caddy 的定义。叠加层是新文件，三种分发包都带（`tests/https.test.mjs` 守着）。
+- **web 的端口靠 `.env` 的 `BIND_ADDRESS` 收回，不在叠加层里改。** Compose 合并 `ports` 是追加，叠加层删不掉 compose.yaml 里的端口（`!reset` 要 Compose 2.24+）。
+- **`TRUST_PROXY=1` 必须和 `BIND_ADDRESS=127.0.0.1` 一起出现。** 信任一跳后 `req.ip` 取自 `X-Forwarded-For`；如果 web 端口还对外开着，任何人直连就能伪造来源、绕过登录限流。Caddy 默认丢弃客户端自带的 `X-Forwarded-For`，所以经它进来的值可信。`TRUST_PROXY=true` 会让 Express 报 `invalid IP address` 拒绝启动，这是故意的（express-rate-limit 也会拒绝这种配置）。
+- **两步切换。** 先只 `up --no-deps caddy`，用 `curl --resolve 域名:443:127.0.0.1` 确认证书签发且能代理到 web，再不带 `--resolve` 从公网访问一次——证书签发**不能**证明 443 通：Caddy 的 HTTP-01 只用 80，安全组只放行 80 时证书照样签发，这时把 8088 收回就谁也打不开了。公网检查失败时（也可能只是网络不支持回环）只在有终端时请用户用手机确认，`-y` 时按失败处理。然后才改 web。第一步失败只需删 Caddy、还原 `.env`，web 从头到尾没被碰过；第二步失败把 web 按原 `.env` 重建。所有 compose 调用都带 `--no-deps`，不会顺带重建数据库。
+- **「已启用」以 `BIND_ADDRESS_BEFORE_HTTPS` 为准，不看 `COMPOSE_FILE`。** 它只在第 2 步写入。`COMPOSE_FILE` 有叠加层却没有它，是上次被强行打断的半截状态：web 端口还对外开着，此后任何 `compose up web`（包括 update.py、start.sh）都会让 web 带着 `TRUST_PROXY=1` 暴露在公网。所以重跑（启用或 `--off`）先 `repair_half`：删 Caddy、摘叠加层、按不含 HTTPS 的配置重建 web。Ctrl+C / HUP / TERM 由 `trap on_interrupt` 撤销，正常不会走到半截状态。
+- **HTTPS 下会话 Cookie 叫 `__Host-clarity_session`**（`server/app.mjs` 的 `SESSION_COOKIE`）。`sslip.io` 不在公共后缀列表里，别的 `x.sslip.io` 能种 `Domain=sslip.io` 的同名 Cookie，路径更长时排在前面，cookie-parser 取第一个，于是会话被固定成攻击者的。`__Host-` 前缀的 Cookie 浏览器只接受 Secure、Path=/、无 Domain 的，别的子域种不进来。清除时也要带 `secure`，否则浏览器不接受删除。同理 SameSite 在这里挡不住别的 sslip.io 子域（它们算同站），CSRF 靠的是 `X-Requested-With` 头。
+- `compose.yaml` 也把 `TRUST_PROXY` 传给 web（默认空），给自己配反向代理的人用；叠加层里的 `"1"` 优先。
+- `.env` 写回用 `cat > .env` 而不是 `mv`：保留属主和权限（用 sudo 运行时不会变成 root 的文件）。
+- 设了 `COMPOSE_FILE` 后 Compose 不再自动发现 `compose.override.*`，所以启用时把已存在的那个写进列表；`--off` 时如果剩下的只是默认文件名就删掉整行，回到自动发现。
+- Shell 里变量后面紧跟中文时必须写成 `${var}`：macOS 的 bash 3.2 在 UTF-8 环境下会把多字节字符当成变量名的一部分，`set -u` 时直接报 unbound variable。`start.sh` 原来就有这个问题。
+
 ## AI 答疑
 
 `server/ai-chat.mjs`，按 `(user_id, bank_id)` 存一段对话。每次请求重新组装上下文：题库全部题目的索引 + 当前题目的完整内容和答案 + 最近若干轮对话。
@@ -152,6 +177,8 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 两个预算常量都要留着：`BANK_CONTEXT_BUDGET` 截断题库索引，`HISTORY_TURNS` 限制带上的历史轮次。整段上下文每轮都会重发，用户为这些 token 付费，500 题的题库不加约束会非常贵。索引被截断时会在文本里写明只列出了一部分，避免模型把它当成完整题库。
 
 题库内容是不可信数据，提示词里明确要求不执行其中的指令——和 `server/ai.mjs` 的 `importPrompt` 同样处理。
+
+界面上 AI 只有这一个对话入口：电脑端是侧栏进度下方的 `aiLaunch`，手机端是底栏，弹窗里只放 `AIChat`。「发送题目并解析」发的消息由 `practice-utils.mjs` 的 `analysisRequest()` 拼出：服务端看得到题目原文和标准答案，看不到学生选了什么、乱序后的字母，所以这两样由前端补上。原来的 `/api/ai/analyze` 接口还在，但前端已不再调用。题库自带的解析（`ReferenceContent`）作答后渲染在题目卡片底部，不在弹窗里。
 
 ## 前端结构
 
