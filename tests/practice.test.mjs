@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest } from '../src/practice-utils.mjs';
+import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest, quoteRequest } from '../src/practice-utils.mjs';
 import { grade } from '../server/questions.mjs';
 import { seedBanks } from '../server/seed.mjs';
 test('随机排列不修改原数据，不丢失或重复项目', () => {
@@ -185,4 +185,31 @@ test('「发送题目并解析」：没乱序不加对照；没作答不编造�
   });
   assert.match(essay, /答案要点/);
   assert.doesNotMatch(essay, /我的作答|对照/);
+});
+test('quoteRequest：只引用题号和题干开头，跳过代码和【图N】，不带答案', () => {
+  const fence = '```';
+  const q = {
+    type: 'single',
+    prompt: `【图1】下列代码的运行结果是：\n${fence}java\nclass A {}\n${fence}`,
+    answer: 'A',
+    explanation: '秘密解析'
+  };
+  const quote = quoteRequest(q, {
+    number: 93
+  });
+  assert.equal(quote.label, '第 93 题 · 下列代码的运行结果是');
+  assert.equal(quote.prefix, '关于第 93 题（下列代码的运行结果是）：');
+  assert.doesNotMatch(quote.prefix + quote.label, /class A|秘密|【图/);
+  const long = quoteRequest({
+    prompt: '甲'.repeat(60)
+  }, {
+    number: 1
+  });
+  assert.equal([...long.label.split(' · ')[1]].length, 37, '过长截断并加省略号');
+  assert.ok(long.prefix.endsWith('…）：'));
+  assert.equal(quoteRequest({
+    prompt: `${fence}java\nint x;\n${fence}`
+  }, {
+    number: 2
+  }).prefix, '关于第 2 题：', '题干只有代码时只写题号');
 });

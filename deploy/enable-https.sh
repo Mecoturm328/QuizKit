@@ -63,7 +63,7 @@ command -v docker >/dev/null 2>&1 || fail '找不到 docker。请在 QuizKit 的
 command -v curl >/dev/null 2>&1 || fail '需要 curl：用它查询公网 IP，并确认证书已经签发。请先安装 curl。'
 [ -f .env ] || fail '未找到 .env。请先用 sh deploy/start.sh 完成部署，再启用 HTTPS。'
 for f in compose.yaml deploy/compose.https.yaml deploy/Caddyfile; do
-  [ -f "$f" ] || fail "缺少 ${f}。请先把 QuizKit 更新到最新版本（python3 deploy/update.py），再运行本脚本。"
+  [ -f "$f" ] || fail "缺少 ${f}。请先把 QuizKit 更新到最新版本（python3 deploy/deploy.py），再运行本脚本。"
 done
 
 # ---- .env 读写：保留其它行、文件属主和权限（写回用 cat 而不是 mv） ----
@@ -428,7 +428,7 @@ say ''
 say "HTTPS 已启用：https://$domain"
 say '  · 换了网址需要重新登录一次；在「偏好设置 → 安装到设备」现在可以安装成应用。'
 say "  · http://服务器IP:${app_port} 只对服务器本机开放，安全组里原来的 ${app_port} 入站规则可以删掉。"
-say '  · 证书由 Caddy 自动续期。以后 update.py、start.sh、docker compose 会自动带上 HTTPS 配置。'
+say '  · 证书由 Caddy 自动续期。以后 deploy.py、start.sh、docker compose 会自动带上 HTTPS 配置。'
 if $by_ip; then
   say "  · 公网 IP 变了（没有弹性 IP 的实例停机再启动）网址就会失效：重新运行 sh deploy/enable-https.sh 换成新网址。"
 fi

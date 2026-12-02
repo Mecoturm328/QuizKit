@@ -20,7 +20,7 @@ def add(source, target):
 top = ['Dockerfile', '.dockerignore', '.gitignore', '.env.example', 'compose.yaml',
        'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
        'vite.config.js', 'README.md', 'CLAUDE.md', '更新说明.txt',
-       'deploy/start.sh', 'deploy/start.ps1', 'deploy/update.py', 'deploy/update.config.json',
+       'deploy/start.sh', 'deploy/start.ps1', 'deploy/deploy.py', 'deploy/deploy.config.json',
        'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh']
 for name in top:
     add(root / name, 'aws/QuizKit/' + name)
@@ -44,7 +44,7 @@ with ZipFile(archive, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in sorted(entries.items()):
         info = ZipInfo(name, date_time=(2026, 11, 8, 0, 0, 0))
         info.create_system = 3
-        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('update.py') else 0o100644) << 16
+        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('deploy/deploy.py') else 0o100644) << 16
         info.compress_type = ZIP_DEFLATED
         z.writestr(info, data)
 with ZipFile(archive) as z:

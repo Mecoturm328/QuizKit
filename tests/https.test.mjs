@@ -453,7 +453,8 @@ test('缺文件时给出该怎么做', () => {
   try {
     const r = run(dir, ['-y', '203.0.113.5']);
     assert.equal(r.status, 1);
-    assert.match(r.out, /缺少 deploy\/compose\.https\.yaml.*deploy\/update\.py/);
+    assert.match(r.out, /缺少 deploy\/compose\.https\.yaml.*deploy\/deploy\.py/);
+    assert.doesNotMatch(r.out, /update\.py/, '脚本已改名为 deploy.py');
   } finally {
     rmSync(dir, {
       recursive: true,
@@ -544,6 +545,24 @@ test('三种分发包都带上 HTTPS 的三个文件', () => {
     const text = read(path.join('scripts', script));
     for (const name of ['deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh']) assert.ok(text.includes(`'${name}'`), `${script} 缺 ${name}`);
   }
+});
+test('三种分发包都带 deploy/deploy.py 且标记为可执行；覆盖更新包不带任何部署配置', () => {
+  for (const script of ['build-release-package.py', 'build-update-package.py', 'build-migration-package.py']) {
+    const text = read(path.join('scripts', script));
+    assert.ok(text.includes("'deploy/deploy.py'"), `${script} 缺 deploy/deploy.py`);
+    assert.ok(!text.includes("'deploy/update.py'"), `${script} 还在打包改名前的 deploy/update.py`);
+    assert.match(text, /0o100755 if name\.endswith\('\.sh'\) or name\.endswith\('deploy\/deploy\.py'\)/, `${script} 里 deploy.py 要带可执行位`);
+  }
+  for (const script of ['build-release-package.py', 'build-migration-package.py']) {
+    assert.ok(read(path.join('scripts', script)).includes("'deploy/deploy.config.json'"), `${script} 缺 deploy/deploy.config.json`);
+  }
+  // 覆盖更新包手动合并到部署上：带了空白配置就会盖掉部署里填好的仓库地址和令牌。
+  const overlay = read(path.join('scripts', 'build-update-package.py'));
+  const topFiles = overlay.match(/TOP_FILES = \[([\s\S]*?)\]/)[1];
+  assert.doesNotMatch(topFiles, /config\.json/);
+  const protectedNames = overlay.match(/PROTECTED = \{([\s\S]*?)\}/)[1];
+  for (const name of ['deploy.config.json', 'update.config.json']) assert.ok(protectedNames.includes(`'${name}'`), `覆盖更新包的 PROTECTED 缺 ${name}`);
+  assert.match(overlay, /sentinels = \[[\s\S]*'deploy\/deploy\.config\.json'[\s\S]*\]/, '解压校验要证明部署里的 deploy.config.json 不被覆盖');
 });
 test('服务端：TRUST_PROXY 是数字时按跳数信任，未设置时不信任，设成 true 时拒绝启动', () => {
   const probe = value => spawnSync(process.execPath, ['--input-type=module', '-e', `const { app } = await import(${JSON.stringify(path.join(ROOT, 'server/app.mjs'))}); console.log(JSON.stringify(app.get('trust proxy'))); process.exit(0);`], {

@@ -1,8 +1,8 @@
 {
   "name": "QuizKit",
-  "comment": "描述这个部署，供 update.py 使用。脚本本身不认识 QuizKit；项目相关的内容全在这里。部署好之后脚本和这份配置都在 QuizKit/deploy/ 里，以后运行 python3 QuizKit/deploy/update.py。",
+  "comment": "描述这个部署，供 deploy.py 使用。脚本本身不认识 QuizKit；项目相关的内容全在这里。初次部署：把 deploy.py 和本文件放进要部署的目录（如 ~ 或 /opt）后运行 python3 deploy.py；部署好之后脚本和这份配置都在 QuizKit/deploy/ 里，以后运行 python3 QuizKit/deploy/deploy.py。旧版本叫 update.py / update.config.json，仍会被读取，新名字就位后自动删除。",
   "source": {
-    "comment": "首次运行脚本会直接问你这些；也可以随时运行 python3 deploy/update.py --configure 重设。私有仓库推荐 SSH 部署密钥：url 写 git@主机:组织/仓库.git，不用保存令牌。用 HTTPS 时令牌存在 token 字段，本文件权限会被设为 600。更新时只保留 source 这一节，其余设置跟随新版本。",
+    "comment": "首次运行脚本会直接问你这些；也可以随时运行 python3 deploy/deploy.py --configure 重设。私有仓库推荐 SSH 部署密钥：url 写 git@主机:组织/仓库.git，不用保存令牌。用 HTTPS 时令牌存在 token 字段，本文件权限会被设为 600；GitHub 只填令牌即可，部分 Gitea 需要另外在 username 字段填写令牌所属的用户名。更新时只保留 source 这一节，其余设置跟随新版本。",
     "url": "",
     "branch": "master",
     "subdirectory": ""
@@ -13,14 +13,17 @@
     "comment": "directory：初次部署时在脚本所在目录下建的项目目录名。toolsDirectory：部署后脚本和配置放在项目里的哪个子目录；运行成功后，项目外和项目根目录里的旧副本会被删掉。"
   },
   "firstDeploy": {
-    "comment": "deploy/start.sh 首次运行会生成随机数据库密码写入项目根目录的 .env，再构建并启动。",
+    "comment": "deploy/start.sh 首次运行会生成随机数据库密码写入项目根目录的 .env，再构建并启动。所以这里刻意不设 envFile / envTemplate：从 .env.example 复制会装上占位密码，而 start.sh 不会拒绝它。初次部署中途失败时，再次运行同一个 deploy.py 会用已拉取的文件继续，不重新拉代码。",
     "command": [
       "sh",
       "./deploy/start.sh"
     ]
   },
   "protect": [
-    "deploy/update.config.json"
+    "deploy/deploy.config.json",
+    "deploy/update.config.json",
+    "update.config.json",
+    "deploy.config.json"
   ],
   "relocate": {
     "comment": "旧版本放在项目根目录、现在移到 deploy/ 的文件。更新成功后删掉根目录的旧副本（deploy/ 里有新的才删），obsolete 是已经不用的旧脚本。.env 里还引用着根目录旧路径（V4.3 启用过 HTTPS）时一个都不删，先运行 sh deploy/enable-https.sh 改用新路径。被删的文件仍在 QuizKit.old 快照里。",

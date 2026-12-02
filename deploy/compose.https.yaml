@@ -1,7 +1,7 @@
 # HTTPS：在 web 前面加一个 Caddy，自动申请并续期证书（Let's Encrypt，失败时自动改用 ZeroSSL）。
 #
 # 不要手动 -f 引用这个文件，也不用改它：运行 sh deploy/enable-https.sh，它会在 .env 里写好
-# COMPOSE_FILE 和 SITE_DOMAIN，之后 docker compose、start.sh、update.py 都会自动带上它；
+# COMPOSE_FILE 和 SITE_DOMAIN，之后 docker compose、start.sh、deploy.py 都会自动带上它；
 # sh deploy/enable-https.sh --off 再把它摘掉。
 # 文件里的相对路径按项目根目录（第一个 compose 文件 compose.yaml 所在的目录）解析，
 # 不是按本文件所在的 deploy/，所以下面挂载的是 ./deploy/Caddyfile。放在单独的文件里而不是 compose.yaml 的 profile，

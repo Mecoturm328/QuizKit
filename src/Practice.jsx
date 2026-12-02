@@ -11,7 +11,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { analysisRequest, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, quoteRequest, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -458,8 +458,10 @@ export default function Practice({
     answerText: result ? formatAnswer(answer) : '',
     shuffleOptions: config.shuffleOptions
   });
-  const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quickAction={{
-    label: '发送题目并解析',
+  const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quote={q ? quoteRequest(q, {
+    number: index + 1
+  }) : null} quickAction={{
+    label: '解析当前题目',
     message: analyzeMessage,
     disabled: !result,
     hint: '作答后可用：先自己做，再看解析'

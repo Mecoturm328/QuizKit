@@ -64,15 +64,64 @@
   --tk-entity:#6d9cbe
 }
 
-.code-block-lang  {
-  display:block;
-  padding:0.3125rem 0.875rem;
+/* 标签栏：左边语言名（可能为空），右边一键复制。 */
+.code-block-head  {
+  position:relative;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:0.5rem;
+  min-height:1.875rem;
+  padding:0.1875rem 0.375rem 0.1875rem 0.875rem;
   background:var(--code-head);
-  border-bottom:1px solid var(--code-border);
+  border-bottom:1px solid var(--code-border)
+}
+
+.code-block-lang  {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
   font:0.6875rem/1.4 "JetBrains Mono",ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   letter-spacing:.04em;
   color:var(--code-label);
   user-select:none
+}
+
+.code-copy  {
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  gap:0.25rem;
+  padding:0.25rem 0.5rem;
+  font:inherit;
+  font-size:0.71875rem;
+  line-height:1.2;
+  color:var(--code-label);
+  background:transparent;
+  border:1px solid transparent;
+  border-radius:7px;
+  cursor:pointer
+}
+
+.code-copy:hover,.code-copy:focus-visible  {
+  color:var(--code-fg);
+  background:color-mix(in srgb,var(--code-fg) 8%,transparent);
+  border-color:var(--code-border)
+}
+
+.code-copy:focus-visible  {
+  outline:2px solid var(--accent);
+  outline-offset:1px
+}
+
+.code-copy[data-state="copied"]  {
+  color:var(--tk-string)
+}
+
+.code-copy[data-state="failed"]  {
+  color:#c42b1c
 }
 
 .code-block pre  {
@@ -125,7 +174,7 @@
   pointer-events:none
 }
 
-.code-block-lang+pre  {
+.code-block-head+pre  {
   padding-top:0.625rem
 }
 

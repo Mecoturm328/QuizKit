@@ -13,20 +13,21 @@ ARCHIVE = OUT / f'QuizKit-{VERSION}-update.zip'
 TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
-    'deploy/update.py', '更新说明.txt', 'scripts/dev.mjs',
+    'deploy/deploy.py', '更新说明.txt', 'scripts/dev.mjs',
     'scripts/format.mjs', 'CLAUDE.md',
     'deploy/start.sh', 'deploy/start.ps1',
     # HTTPS lives in its own compose file precisely because this package leaves
     # compose.yaml alone: the overlay, its Caddyfile and the switch all ship here.
     'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh',
 ]
-# deploy/update.config.json is deliberately left out: in a deployment it holds
+# deploy/deploy.config.json is deliberately left out: in a deployment it holds
 # the operator's repository address and token, and the blank template would
-# overwrite them when this package is merged over the project by hand.
+# overwrite them when this package is merged over the project by hand. The
+# name used before the rename (update.config.json) is kept out for the same reason.
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
 PROTECTED = {'.env', '.data', '.qa-data', 'data', 'backups', 'node_modules',
              'compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml',
-             'update.config.json'}
+             'deploy.config.json', 'update.config.json'}
 
 def digest(data):
     return sha256(data).hexdigest()
@@ -60,7 +61,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
         info = ZipInfo(name)
         info.date_time = (2026, 11, 8, 0, 0, 0)
         info.create_system = 3
-        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('update.py') else 0o100644) << 16
+        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('deploy/deploy.py') else 0o100644) << 16
         info.compress_type = ZIP_DEFLATED
         z.writestr(info, data)
 
@@ -68,7 +69,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
 with tempfile.TemporaryDirectory(prefix='quizkit-overlay-check-') as directory:
     target = Path(directory)
     sentinels = ['.env', 'compose.yaml', 'compose.override.yaml', '.data/master.key',
-                 'deploy/update.config.json',
+                 'deploy/deploy.config.json', 'deploy/update.config.json',
                  '.data/postgres/PG_VERSION', 'data/master.key', 'backups/previous.dump',
                  'node_modules/local-placeholder']
     before = {}

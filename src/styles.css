@@ -4823,6 +4823,10 @@ svg  {
   border-radius:16px
 }
 
+.ai-chat-spacer  {
+  flex:none
+}
+
 .ai-chat-empty,.ai-chat-loading  {
   display:flex;
   align-items:center;
@@ -4907,9 +4911,17 @@ svg  {
 
 .ai-chat-quick  {
   display:flex;
+  flex-wrap:wrap;
   align-items:center;
   justify-content:flex-end;
-  gap:10px
+  gap:6px 10px
+}
+
+.ai-chat-quick-buttons  {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:8px
 }
 
 .ai-chat-quick-hint  {
@@ -4936,15 +4948,62 @@ svg  {
   background:color-mix(in srgb,var(--accent) 22%,var(--accent-soft))
 }
 
+.ai-chat-quick-button[aria-pressed="true"]  {
+  color:var(--panel-solid);
+  background:var(--accent);
+  border-color:var(--accent)
+}
+
 .ai-chat-quick-button:disabled  {
   opacity:.5;
   cursor:not-allowed
 }
 
+/* 引用标签：输入框上方，说明下一条消息是针对哪道题。 */
+.ai-chat-quote  {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  padding:5px 6px 5px 11px;
+  color:var(--accent-dark);
+  background:var(--accent-soft);
+  border-left:3px solid var(--accent);
+  border-radius:8px;
+  font-size:0.75rem
+}
+
+.ai-chat-quote-text  {
+  flex:1;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap
+}
+
+.ai-chat-quote-remove  {
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:24px;
+  height:24px;
+  padding:0;
+  color:inherit;
+  background:transparent;
+  border:0;
+  border-radius:6px;
+  cursor:pointer
+}
+
+.ai-chat-quote-remove:hover  {
+  background:color-mix(in srgb,var(--accent) 18%,transparent)
+}
+
+/* 发送按钮和输入框一样高：按钮拉伸到整行高度，而不是按自身内容贴底。 */
 .ai-chat-compose  {
   display:flex;
   gap:8px;
-  align-items:flex-end
+  align-items:stretch
 }
 
 .ai-chat-compose textarea  {
@@ -4968,7 +5027,11 @@ svg  {
 }
 
 .ai-chat-compose .primary  {
-  flex:none
+  flex:none;
+  height:auto;
+  min-height:0;
+  align-self:stretch ;
+  border-radius:14px
 }
 
 /* AI 弹窗里：卡片铺满弹窗，消息区吃掉剩余高度，输入区贴在底部。 */

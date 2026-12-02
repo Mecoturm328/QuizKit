@@ -25,11 +25,16 @@ What it will never do, whatever the config says:
 Progress is journalled outside the deployment directory, because an update
 rewrites files inside it: an interrupted run is still recoverable afterwards.
 
-    python3 update.py                        # first deployment: the two files next to where it goes
-    python3 QuizKit/deploy/update.py         # afterwards: deploy or update, using deploy/update.config.json
-    python3 QuizKit/deploy/update.py --dry-run       # show what would happen, change nothing
-    python3 QuizKit/deploy/update.py --status        # report how the last run ended
-    python3 QuizKit/deploy/update.py --project NAME  # the deployment used `docker compose -p NAME`
+    python3 deploy.py                        # first deployment: deploy.py + deploy.config.json in the parent directory
+    python3 PROJECT/deploy/deploy.py         # afterwards: update in place, using deploy/deploy.config.json
+    python3 PROJECT/deploy/deploy.py --dry-run       # show what would happen, change nothing
+    python3 PROJECT/deploy/deploy.py --status        # report how the last run ended
+    python3 PROJECT/deploy/deploy.py --project NAME  # the deployment used `docker compose -p NAME`
+
+A first deployment stops after placing the files so the env file can be
+checked (firstDeploy.envFile); running the same deploy.py again carries on
+from there. Earlier releases called the files update.py / update.config.json:
+those are still read, and removed once the new names are in place.
 """
 import argparse
 import codecs
@@ -50,20 +55,40 @@ import urllib.parse
 PROTOCOL = 2
 # States a run can legitimately end in. Anything else means it was interrupted
 # and the deployment may be half-switched, so the next run must say so.
-FINAL_STATES = ('complete', 'deployed', 'rolled_back', 'prepared', 'failed_before_stop')
+FINAL_STATES = ('complete', 'deployed', 'rolled_back', 'prepared', 'failed_before_stop', 'awaiting_review')
 CONTAINER_ID = re.compile(r'\A[0-9a-fA-F]{12,64}\Z')
 SECRET_MODE = 0o600
 # Never taken from the repository and never overwritten in the deployment.
 ALWAYS_PROTECTED = ('.env', '.git', 'backups', 'node_modules', '.data', '.qa-data')
-CONFIG_NAME = 'update.config.json'
+SCRIPT_NAME = 'deploy.py'
+CONFIG_NAME = 'deploy.config.json'
+# Names before the rename: their configs are still read, and copies under them
+# are tidied away once the deployment has the new names.
+LEGACY_SCRIPT_NAMES = ('update.py',)
+LEGACY_CONFIG_NAMES = ('update.config.json',)
 # Recognises a copy of this script, so tidying up only ever removes our own file.
 SIGNATURE = 'Deploy or update a Docker Compose project from a git repository.'
+# Left in the tools directory while a first deployment is unfinished. The
+# journal says the same, but it lives under $HOME: a retry with sudo (HOME=/root)
+# or a failed attempt that overwrote it would otherwise lose track.
+PENDING_MARKER = '.first-deploy-pending'
 # How to run this script again, as shown in messages; set from the real path in main().
-HINT = 'python3 update.py'
+HINT = 'python3 deploy.py'
 
 
 class UpdateError(Exception):
     """A condition the operator must resolve; printed without a traceback."""
+
+
+def ensure_utf8_output():
+    """Python 3.6 under LANG=C (cron, a bare SSH session) writes ASCII and
+    would crash on the first Chinese message; 3.7+ coerces the C locale itself."""
+    import io
+    for name in ('stdout', 'stderr'):
+        stream = getattr(sys, name)
+        encoding = (getattr(stream, 'encoding', '') or '').lower().replace('-', '')
+        if encoding != 'utf8' and hasattr(stream, 'buffer'):
+            setattr(sys, name, io.TextIOWrapper(stream.buffer, encoding='utf-8', errors='replace', line_buffering=True))
 
 
 def say(message):
@@ -138,6 +163,14 @@ def read_journal(path):
         return {}
 
 
+def remove_if_exists(path):
+    """Path.unlink(missing_ok=True), which needs Python 3.8; servers may have 3.6."""
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
 class Lock:
     """One run per deployment. O_EXCL rather than fcntl so Windows works too."""
 
@@ -158,7 +191,7 @@ class Lock:
             except FileExistsError:
                 if attempt or not self._stale():
                     raise UpdateError(f'另一个更新进程正在运行（锁文件 {self.path}）。请等待它结束，或确认该进程已退出后删除该文件。')
-                self.path.unlink(missing_ok=True)
+                remove_if_exists(self.path)
         raise UpdateError('无法获取更新锁。')
 
     def _stale(self):
@@ -180,7 +213,7 @@ class Lock:
 
     def __exit__(self, *exception):
         if self.acquired:
-            self.path.unlink(missing_ok=True)
+            remove_if_exists(self.path)
         return False
 
 
@@ -223,9 +256,15 @@ class Runner:
         if mutating and self.dry_run:
             say('  [dry-run] ' + (label or ' '.join(command)))
             return ''
+        # stdout/stderr=PIPE and an explicit encoding rather than capture_output
+        # and text (3.7+): CentOS 7 / Alibaba Cloud Linux still ship Python 3.6.
+        # UTF-8 regardless of the server locale, so a Chinese commit subject or
+        # compose message never raises a decode error mid-update.
+        pipe = subprocess.PIPE if capture else None
         try:
             completed = subprocess.run(
-                command, capture_output=capture, check=False, text=True,
+                command, stdout=pipe, stderr=pipe, check=False,
+                universal_newlines=True, encoding='utf-8', errors='replace',
                 cwd=str(cwd) if cwd else None, env=self._environment())
         except FileNotFoundError:
             raise UpdateError(f'未找到命令 {command[0]}。请先在服务器上安装它。')
@@ -278,7 +317,21 @@ class Source:
         if '@' in parts.netloc:
             return url
         self.runner.hide(token)
-        return urllib.parse.urlunsplit((parts.scheme, f'{token}@{parts.netloc}', parts.path, '', ''))
+        # A URL with a user name but no password makes git ask for the password
+        # once the server answers 401, and GIT_TERMINAL_PROMPT=0 turns that into
+        # "could not read Password". So always send both halves: with
+        # source.username set, the token is the password (Gitea, GitLab,
+        # GitHub); without it, the token is the user name and the password the
+        # x-oauth-basic marker, which Gitea and GitHub read as "the user name
+        # is the token".
+        quoted = urllib.parse.quote(token, safe='')
+        username = (self.settings.get('username') or '').strip()
+        if username:
+            credentials = f'{urllib.parse.quote(username, safe="")}:{quoted}'
+        else:
+            credentials = f'{quoted}:x-oauth-basic'
+        self.runner.hide(quoted)
+        return urllib.parse.urlunsplit((parts.scheme, f'{credentials}@{parts.netloc}', parts.path, '', ''))
 
     def fetch(self, stage):
         url = self.settings.get('url')
@@ -322,7 +375,7 @@ class Source:
 
 
 class Deployer:
-    def __init__(self, target, config, docker, journal_path, script, config_path, dry_run=False):
+    def __init__(self, target, config, docker, journal_path, script, config_path, dry_run=False, assume_yes=False):
         self.target = target
         self.config = config
         self.docker = docker
@@ -330,6 +383,8 @@ class Deployer:
         self.script = script
         self.config_path = config_path
         self.dry_run = dry_run
+        # -y: an env file that already exists is taken as checked.
+        self.assume_yes = assume_yes
         tools = tools_directory(config)
         self.tools = target / tools if tools else target
         self.stamp = stamp()
@@ -368,7 +423,7 @@ class Deployer:
         return {entry.strip('/') for entry in entries if entry and entry.strip('/')}
 
     def own_config(self):
-        return self.tools / self.config_path.name
+        return self.tools / CONFIG_NAME
 
     def is_protected(self, relative):
         path = PurePosixPath(Path(relative).as_posix()).as_posix()
@@ -417,20 +472,124 @@ class Deployer:
             shutil.move(str(stage_root), str(self.target))
             new_root = self.target
         self.place_self(new_root)
-        # The new version's command: an older config may name a script that has moved.
-        command = self.placed.get('firstDeploy', {}).get('command')
+        self.mark_pending(True)
+        self.start_first()
+
+    def mark_pending(self, pending):
+        if self.dry_run:
+            return
+        marker = self.tools / PENDING_MARKER
+        if pending:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text('first deployment not finished; delete only if the services are running\n', encoding='utf-8')
+        else:
+            remove_if_exists(marker)
+
+    def first_deploy_settings(self):
+        """firstDeploy from the new version, filling gaps from the operator's config.
+
+        The new version's command wins (an older config may name a script that
+        has moved), but a setting only the operator's file has — envFile when
+        the repository still ships an older template — is not lost."""
+        return {**(self.config.get('firstDeploy') or {}), **(self.placed.get('firstDeploy') or {})}
+
+    def unfinished_first_deploy(self, previous):
+        """Project files present but nothing of it running: a first deployment
+        that stopped for the env file to be filled in, or whose start failed.
+
+        Only when this deployment's journal says the last run was such a first
+        deployment. "Nothing running" alone is not enough: an operator may have
+        run `docker compose stop`, or the deployment may use `-p NAME` without
+        --project here; starting it as a first deployment would then skip the
+        update or, under the wrong project name, create a second, empty
+        database next to the real one. Those go to the normal checks, which
+        explain how to start the services."""
+        journal_says = (previous or {}).get('state') in ('deploying', 'awaiting_review')
+        if not journal_says and not (self.tools / PENDING_MARKER).is_file():
+            return False
+        first = self.first_deploy_settings()
+        if not first.get('command') or not self.config.get('require', {}).get('runningServices'):
+            return False
+        env = first.get('envFile')
+        if env and safe_relative(env) and not (self.target / env).is_file():
+            return True
+        try:
+            return not self.docker.compose(['ps', '-q'], cwd=self.target).strip()
+        except UpdateError as error:
+            # Falling through to an update would clone again, fail on the
+            # missing .env and overwrite the journal; say what is wrong instead.
+            raise UpdateError(
+                f'{self.target} 的初次部署还没做完，但无法确认服务状态：{error}\n'
+                f'请先确认 docker 可用（之前用 sudo 运行的话这次也用 sudo），再重新运行 {HINT}。')
+
+    def resume_first_deploy(self):
+        say(f'{self.target} 已有项目文件，但还没有服务在运行：继续上次未完成的初次部署（使用现有文件，不重新拉取代码）。')
+        self.place_self(self.target)
+        self.start_first()
+
+    def start_first(self):
+        first = self.first_deploy_settings()
+        command = first.get('command')
         if not command:
             say('配置里没有 firstDeploy.command，文件已就位，请按项目文档手动启动。')
             self.note('deployed')
+            self.mark_pending(False)
             self.tidy()
             return
+        if not self.review_env(first):
+            return
         say('正在执行初次部署命令…')
+        self.note('deploying')
         self.docker.run(list(command), capture=False, cwd=self.target, mutating=True)
         self.verify(fresh=True)
         self.note('deployed')
+        self.mark_pending(False)
         say(f'初次部署完成：{self.target}')
         self.tidy()
-        say(f'以后更新运行：{run_hint(self.tools / self.script.name)}')
+        say(f'以后更新运行：{run_hint(self.tools / SCRIPT_NAME)}')
+
+    def review_env(self, first):
+        """Make sure the env file exists, then have the operator check it.
+
+        Returns False when the operator stops to edit it later: the deployment
+        then waits in the awaiting_review state, and running the script again
+        picks it up here (resume_first_deploy). Values are never printed."""
+        name = first.get('envFile')
+        if not name:
+            return True
+        if not safe_relative(name):
+            raise UpdateError(f'firstDeploy.envFile 必须是项目里的相对路径：{name}')
+        env = self.target / name
+        if self.dry_run:
+            say(f'  [dry-run] 准备 {name}（不存在时从 {first.get("envTemplate") or "模板"} 生成），并请你核对后再启动')
+            return True
+        created = False
+        if not env.is_file():
+            template = first.get('envTemplate')
+            source = self.target / template if template and safe_relative(template) else None
+            if not source or not source.is_file():
+                raise UpdateError(f'未找到 {name}，也没有可用的模板 {template or "(未配置 envTemplate)"}。')
+            shutil.copy2(source, env)
+            created = True
+        os.chmod(env, SECRET_MODE)
+        if not interactive():
+            if created:
+                self.note('awaiting_review')
+                raise UpdateError(f'已从模板生成 {env}（权限 600）。请填写后在终端里重新运行 {HINT}，确认后开始部署。')
+            return True
+        if self.assume_yes and not created:
+            return True
+        while True:
+            action = review_prompt(env, created, first.get('reviewHint') or [], unfilled_keys(env))
+            if action == 'go':
+                return True
+            if action == 'edit':
+                open_editor(env)
+                created = False
+                continue
+            self.note('awaiting_review')
+            say(f'已暂停部署。核对 {env} 后重新运行 {HINT}，会从这一步继续。')
+            return False
 
     # -- update
 
@@ -443,6 +602,15 @@ class Deployer:
         self.docker.docker(['compose', 'version'])
         self.docker.docker(['info'])
         self.docker.compose(['config', '--quiet'], cwd=self.target)
+        # Files in place but nothing running is the half-finished first
+        # deployment (the start command stopped to have .env filled in), not a
+        # broken one: say how to finish it instead of "no running service".
+        command = (self.config.get('firstDeploy') or {}).get('command')
+        if command and require.get('runningServices') and not self.docker.compose(['ps', '-q'], cwd=self.target).strip():
+            raise UpdateError(
+                f'{self.target} 已有项目文件，但没有任何服务在运行。\n'
+                f'如果是初次部署、刚填好 .env，请在该目录运行：{" ".join(command)}\n'
+                f'服务启动后，以后再用 {HINT} 更新。')
         for service in require.get('runningServices', []):
             self.containers[service] = self._single_running(service)
             self.images[service] = self.docker.docker(['inspect', '--format', '{{.Image}}', self.containers[service]])
@@ -722,7 +890,9 @@ class Deployer:
         only what the operator chose — the source, and the directory name — is
         carried over. Without a usable template the operator's config is kept.
         """
-        template_path = new_root / tools_directory(self.config) / self.config_path.name
+        tools = new_root / tools_directory(self.config)
+        # A new version still shipping the old file name keeps working.
+        template_path = next((tools / name for name in (CONFIG_NAME, *LEGACY_CONFIG_NAMES) if (tools / name).is_file()), tools / CONFIG_NAME)
         try:
             template = load_config(template_path)
         except UpdateError:
@@ -747,10 +917,10 @@ class Deployer:
         other way round: the copy the new version ships matches the code just
         deployed, so the running one only fills a gap.
         """
-        script_destination = self.tools / self.script.name
+        script_destination = self.tools / SCRIPT_NAME
         self.placed = self.placed_config(new_root)
         if self.dry_run:
-            say(f'  [dry-run] 把 {self.config_path.name} 和 {self.script.name} 放到 {self.tools}')
+            say(f'  [dry-run] 把 {CONFIG_NAME} 和 {SCRIPT_NAME} 放到 {self.tools}')
             return
         write_private_json(self.own_config(), self.placed)
         if not script_destination.is_file():
@@ -787,17 +957,27 @@ class Deployer:
         for place in places:
             if place.resolve() == tools:
                 continue
-            config = place / CONFIG_NAME
-            config_ours = config.is_file() and is_our_config(config, self.target, place)
-            script = place / self.script.name
+            configs = [place / name for name in (CONFIG_NAME, *LEGACY_CONFIG_NAMES)]
+            ours = [config for config in configs if config.is_file() and is_our_config(config, self.target, place)]
             # Outside the project a copy of this generic script may serve another
             # deployment: remove it only when the config beside it is this
             # project's, or when it is the very copy this run was started from.
             inside = is_inside(place, self.target)
-            if script.is_file() and is_our_script(script) and (inside or config_ours or place.resolve() == started_from):
-                remove(script, str(script))
-            if config_ours:
+            for name in dict.fromkeys((self.script.name, SCRIPT_NAME, *LEGACY_SCRIPT_NAMES)):
+                script = place / name
+                if script.is_file() and is_our_script(script) and (inside or ours or place.resolve() == started_from):
+                    remove(script, str(script))
+            for config in ours:
                 remove(config, str(config))
+        # Copies in the tools directory under the names used before the rename.
+        for name in LEGACY_SCRIPT_NAMES:
+            old = self.tools / name
+            if old.is_file() and is_our_script(old) and (self.tools / SCRIPT_NAME).is_file():
+                remove(old, str(old))
+        for name in LEGACY_CONFIG_NAMES:
+            old = self.tools / name
+            if old.is_file() and self.own_config().is_file():
+                remove(old, str(old))
 
         settings = self.placed.get('relocate', {})
         moved = [name for name in settings.get('files', []) if safe_relative(name)]
@@ -826,6 +1006,9 @@ class Deployer:
     def finish(self):
         messages = self.config.get('messages', {})
         self.note('complete')
+        # Services were running and an update went through: whatever first
+        # deployment the marker remembered is done.
+        self.mark_pending(False)
         say(messages.get('finished', '更新完成。'))
         if self.snapshot:
             say(f'旧版本：{self.snapshot}')
@@ -892,10 +1075,12 @@ def configure_lines(config, config_path):
     url = ask('仓库地址（如 git@主机:组织/仓库.git 或 https://主机/组织/仓库.git）', source.get('url', ''))
     if not url:
         raise UpdateError('没有填写仓库地址，配置未完成。')
-    if source.get('token') and repository_host(url) != old_host:
-        # Pressing Enter would otherwise send this server's token to the new one.
+    if (source.get('token') or source.get('username')) and repository_host(url) != old_host:
+        # Pressing Enter would otherwise send this server's token to the new
+        # one; the user name belongs to the old host just the same.
         source.pop('token', None)
-        say(f'仓库主机变了（{old_host or "未知"} → {repository_host(url) or "未知"}），原来保存的令牌不会带到新主机。')
+        source.pop('username', None)
+        say(f'仓库主机变了（{old_host or "未知"} → {repository_host(url) or "未知"}），原来保存的令牌和用户名不会带到新主机。')
     source['url'] = url
     source['branch'] = ask('分支', source.get('branch') or 'master')
 
@@ -922,6 +1107,7 @@ def configure_lines(config, config_path):
                 source.pop('token', None)
     else:
         source.pop('token', None)
+        source.pop('username', None)
         say('')
         say('使用 SSH 地址。请确认服务器上已配置可读取该仓库的密钥，例如：')
         say('  ssh-keygen -t ed25519 -f ~/.ssh/deploy_key -N \'\'')
@@ -1227,7 +1413,10 @@ class Tui:
                     parts = [(p.inverse, ' '), (p.dim, placeholder)]
                 lines = [self.line([(p.bold, ' ' + label)])]
                 lines += box([[(p.accent, '> ')] + parts], width, p.dim, p)
-                lines.append(self.line([(p.dim, '  ' + hint)]))
+                # A secret shows only dots, and a long one scrolls inside the box,
+                # so the count is the only way to tell a paste arrived whole.
+                count = f'已输入 {len(chars)} 个字符 · ' if secret and chars else ''
+                lines.append(self.line([(p.dim, '  ' + count + hint)]))
                 screen.draw(lines)
                 key = keys.read()
                 if key == 'enter':
@@ -1358,6 +1547,9 @@ def configure_tui(config, config_path):
             if not draft['url']:
                 note = '请先填写仓库地址。'
                 continue
+            if not draft['url'].startswith('http') or repository_host(draft['url']) != repository_host(source.get('url', '')):
+                # A user name belongs to the host it was issued for, like the token.
+                source.pop('username', None)
             source['url'] = draft['url']
             source['branch'] = draft['branch']
             if draft['url'].startswith('http') and draft['token']:
@@ -1403,6 +1595,82 @@ def confirm_settings(config, target):
         tui.done('是否需要修改仓库配置、账号等？', CONFIRM_OPTIONS[CONFIRM_ACTIONS.index(action)][0])
         return action
     return confirm_lines(name, rows)
+
+
+PLACEHOLDER_MARKS = ('replace-with', 'change-me', 'changeme')
+
+
+def unfilled_keys(path):
+    """Keys of an env file whose value is empty or still a template placeholder.
+
+    Only the names are returned, never a value: this is shown on screen."""
+    keys = []
+    for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        value = value.strip().strip('"\'').strip()
+        if not value or any(mark in value.lower() for mark in PLACEHOLDER_MARKS):
+            keys.append(key.strip())
+    return keys
+
+
+def open_editor(path):
+    """$VISUAL / $EDITOR, else nano or vi; returns when the editor exits."""
+    import shlex
+    configured = os.environ.get('VISUAL') or os.environ.get('EDITOR')
+    command = shlex.split(configured) if configured else None
+    if not command:
+        found = shutil.which('nano') or shutil.which('vi')
+        if not found:
+            warn(f'没有找到编辑器（nano / vi），请另开一个终端编辑 {path}。')
+            return
+        command = [found]
+    subprocess.call([*command, str(path)])
+
+
+REVIEW_OPTIONS = [('已核对，开始部署', ''), ('用编辑器打开', ''), ('暂停，稍后再运行本脚本继续', '')]
+REVIEW_ACTIONS = ['go', 'edit', 'quit']
+
+
+def review_prompt(env, created, hints, blanks):
+    """Ask whether the env file is ready. Returns 'go', 'edit' or 'quit'."""
+    head = f'{"已从模板生成" if created else "已存在"}（权限 600），启动前请核对。'
+    lines = [f'· {hint}' for hint in hints]
+    if blanks:
+        shown = '、'.join(blanks[:10]) + (f' 等 {len(blanks)} 项' if len(blanks) > 10 else '')
+        lines.append(f'为空或仍是占位值（不一定都要填）：{shown}')
+    question = f'{env.name} 是否已核对完成？'
+    if tui_available():
+        tui = Tui()
+        # Only short lines go in the box, which cuts what does not fit; the
+        # hints are printed below it so the terminal wraps them instead.
+        tui.header('初次部署 · 核对配置', [[('', clip_left(str(env), tui.width() - 6))], [(tui.paint.dim, head)]])
+        for line in lines:
+            say(' ' + line)
+        say('')
+        choice = tui.choose(question, REVIEW_OPTIONS, hint='↑↓ 选择 · Enter 确认 · 数字键直接选 · Esc 暂停')
+        action = 'quit' if choice is None else REVIEW_ACTIONS[choice]
+        tui.done(question, REVIEW_OPTIONS[REVIEW_ACTIONS.index(action)][0])
+        return action
+    say('')
+    say('=== 初次部署 · 核对配置 ===')
+    say(f'  {env}：{head}')
+    for line in lines:
+        say(f'  {line}')
+    say(question)
+    for i, (label, _) in enumerate(REVIEW_OPTIONS, 1):
+        say(f'  {i}. {label}')
+    while True:
+        say('请输入序号：')
+        answer = sys.stdin.readline()
+        if answer == '':
+            return 'quit'
+        answer = answer.strip()
+        if answer in ('1', '2', '3'):
+            return REVIEW_ACTIONS[int(answer) - 1]
+        say('请输入 1、2 或 3。')
 
 
 def confirm_lines(name, rows):
@@ -1530,9 +1798,11 @@ def adopt_legacy_source(config, config_path, target):
     if configured(config):
         return None
     tools = tools_directory(config)
-    candidates = [target / CONFIG_NAME, target.parent / CONFIG_NAME]
-    if tools:
-        candidates.append(target / tools / CONFIG_NAME)
+    candidates = []
+    for name in (CONFIG_NAME, *LEGACY_CONFIG_NAMES):
+        candidates += [target / name, target.parent / name]
+        if tools:
+            candidates.append(target / tools / name)
     for candidate in candidates:
         if not candidate.is_file() or candidate.resolve() == config_path.resolve():
             continue
@@ -1548,7 +1818,7 @@ def adopt_legacy_source(config, config_path, target):
     return None
 
 
-SOURCE_FIELDS = ('url', 'branch', 'subdirectory', 'token')
+SOURCE_FIELDS = ('url', 'branch', 'subdirectory', 'username', 'token')
 
 
 def operator_source(template, operator):
@@ -1574,7 +1844,8 @@ def find_legacy_config(script_directory):
     target = resolve_target(script_directory, {})
     if target.parent != script_directory.parent and target != script_directory.parent:
         return None
-    for candidate in (target / CONFIG_NAME, target.parent / CONFIG_NAME):
+    names = (CONFIG_NAME, *LEGACY_CONFIG_NAMES)
+    for candidate in [place / name for name in names for place in (target, target.parent)]:
         if not candidate.is_file():
             continue
         if not os.access(candidate, os.R_OK):
@@ -1611,8 +1882,9 @@ def report_status(journal_path):
 
 
 def main(argv=None):
+    ensure_utf8_output()
     parser = argparse.ArgumentParser(description='从 git 仓库部署或更新一个 Docker Compose 项目。')
-    parser.add_argument('--config', help='配置文件路径，默认为脚本同目录的 update.config.json')
+    parser.add_argument('--config', help=f'配置文件路径，默认为脚本同目录的 {CONFIG_NAME}')
     parser.add_argument('--project', help='原部署使用的 Compose 项目名（原来用 docker compose -p 时需要）')
     parser.add_argument('--dry-run', action='store_true', help='只显示会执行的操作，不做任何改动')
     parser.add_argument('--status', action='store_true', help='报告上次运行的结果并退出')
@@ -1627,14 +1899,17 @@ def main(argv=None):
 
     try:
         if not arguments.config and not config_path.exists():
-            # A hand-merged update package brings deploy/update.py but not the
+            # A hand-merged update package brings deploy/deploy.py but not the
             # config: use the one an older layout left, and it gets placed in
             # deploy/ (and the old copies tidied) after a successful run.
-            legacy = find_legacy_config(script.parent)
+            # The same directory under the name used before the rename comes
+            # first: /opt/update.config.json next to a new /opt/deploy.py.
+            beside = [script.parent / name for name in LEGACY_CONFIG_NAMES if (script.parent / name).is_file()]
+            legacy = beside[0] if beside else find_legacy_config(script.parent)
             if legacy is None:
                 raise UpdateError(
                     f'未找到配置文件 {config_path}，项目根目录和上一级目录里也没有可用的 {CONFIG_NAME}。'
-                    '请把填好的 update.config.json 放进这个目录。')
+                    f'请把 {CONFIG_NAME} 放进这个目录。')
             config = load_config(legacy)
             say(f'沿用 {legacy} 里的配置。')
         else:
@@ -1693,9 +1968,17 @@ def main(argv=None):
 
         with Lock(state / 'update.lock'):
             docker = Docker(project=arguments.project, dry_run=arguments.dry_run)
-            deployer = Deployer(target, config, docker, journal, script, config_path, dry_run=arguments.dry_run)
+            deployer = Deployer(target, config, docker, journal, script, config_path,
+                                dry_run=arguments.dry_run, assume_yes=arguments.yes)
             stage = target.parent / f'.{target.name}.incoming-{deployer.stamp}'
             try:
+                # A first deployment that stopped for the env file (or whose
+                # start failed) carries on from there, with the files already in
+                # place, instead of being taken for an update with nothing running.
+                if (target / marker_file(config)).is_file() and deployer.unfinished_first_deploy(previous):
+                    deployer.resume_first_deploy()
+                    return 0
+
                 deployer.note('fetching')
                 source = Source(config.get('source'), docker)
                 deployer.record['source'] = source.fetch(stage)

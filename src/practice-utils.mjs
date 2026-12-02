@@ -1,4 +1,5 @@
 import { isSubjective, types } from '../server/questions.mjs';
+import { splitFences } from '../server/rich-text.mjs';
 import { newAttemptId as createAttemptId } from './uuid.mjs';
 // Fisher–Yates: shuffle a copy while preserving each option's stable answer ID.
 export function shuffled(items, random = Math.random) {
@@ -109,4 +110,22 @@ export function analysisRequest(q, {
     lines.push(`我这里的选项顺序和原题不同（${q.options.map(o => `${q.optionLabels[o.id]}=原${o.id}`).join('、')}），讲解时请用我这里的字母。`);
   }
   return lines.join('\n');
+}
+
+// 「引用当前题目」：输入框上方显示一枚引用标签，发送时在问题前加上这道题的出处。
+// 只放题号和题干开头，不带答案；完整题目（含标准答案）由服务端按 questionId 附上。
+// 题干开头取代码块之外的第一段文字，去掉【图N】标记，压成一行，过长截断。
+export function quoteRequest(q, {
+  number,
+  limit = 36
+}) {
+  const first = splitFences(q?.prompt ?? '', {
+    strict: true
+  }).filter(segment => !('code' in segment)).map(segment => segment.text.replace(/【图\d+】/g, ' ').replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
+  const excerpt = [...first].length > limit ? [...first].slice(0, limit).join('') + '…' : first.replace(/[：:。，,；;、]+$/u, '');
+  const label = excerpt ? `第 ${number} 题 · ${excerpt}` : `第 ${number} 题`;
+  return {
+    label,
+    prefix: excerpt ? `关于第 ${number} 题（${excerpt}）：` : `关于第 ${number} 题：`
+  };
 }

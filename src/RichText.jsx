@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { splitFences, inlineParts } from '../server/rich-text.mjs';
 import { highlight } from './code-highlight.mjs';
 import './code.css';
@@ -17,6 +18,77 @@ export function InlineText({
   </code> : <React.Fragment key={i}>
     {part.text}
   </React.Fragment>);
+}
+// navigator.clipboard only exists in a secure context (HTTPS or localhost);
+// deployments reached over http://IP:port fall back to a hidden textarea and
+// execCommand('copy'), which every current browser still supports.
+// The textarea goes next to the button that asked: inside an open modal
+// dialog (the AI chat) everything outside it is inert, a textarea on <body>
+// cannot be focused or selected, and execCommand would still report success
+// while copying nothing. Success is therefore judged by whether the textarea
+// really held the focus, and focus and selection are put back afterwards.
+export async function copyText(text, origin) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Denied (no user activation, permissions policy): try the fallback.
+    }
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '0';
+  area.style.left = '0';
+  area.style.opacity = '0';
+  const host = origin?.closest?.('dialog[open]') ?? document.body;
+  const active = document.activeElement;
+  const selection = document.getSelection();
+  const previous = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+  host.appendChild(area);
+  area.focus({
+    preventScroll: true
+  });
+  area.select();
+  area.setSelectionRange(0, text.length);
+  let copied = false;
+  try {
+    copied = document.activeElement === area && document.execCommand('copy');
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  if (active && active !== document.body && typeof active.focus === 'function') active.focus({
+    preventScroll: true
+  });
+  if (previous && selection) {
+    selection.removeAllRanges();
+    selection.addRange(previous);
+  }
+  return copied;
+}
+function CopyButton({
+  text
+}) {
+  const [state, setState] = useState('idle');
+  useEffect(() => {
+    if (state === 'idle') return undefined;
+    const timer = setTimeout(() => setState('idle'), 1600);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return <button type="button" className="code-copy" data-state={state} aria-label={state === 'copied' ? '已复制代码' : '复制代码'} onClick={async event => {
+    event.stopPropagation();
+    // currentTarget is gone once the handler awaits; take it first.
+    const button = event.currentTarget;
+    setState((await copyText(text, button)) ? 'copied' : 'failed');
+  }}>
+    {state === 'copied' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+    <span aria-live="polite">
+      {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制'}
+    </span>
+  </button>;
 }
 export function CodeBlock({
   code,
@@ -57,7 +129,10 @@ export function CodeBlock({
   // not take focus away from answering. data-more fades the right edge while
   // there is more to see, since phones show no scrollbar until you scroll.
   return <div className="code-block" data-no-swipe data-more={overflow.more || undefined}>
-    {label && <span className="code-block-lang" aria-hidden="true">{label}</span>}
+    <div className="code-block-head">
+      <span className="code-block-lang" aria-hidden="true">{label}</span>
+      <CopyButton text={code} />
+    </div>
     <pre ref={pre} tabIndex={overflow.scrollable ? 0 : undefined} aria-label={label ? `${label} 代码` : '代码'}>
       <code>{tokens.map((token, i) => token.type ? <span className={'tk-' + token.type} key={i}>{token.text}</span> : token.text)}</code>
     </pre>

@@ -33,7 +33,7 @@ DEPLOY_FILES = [
     'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh',
 ]
 # Updating an existing install in place.
-UPDATE_FILES = ['deploy/update.py', 'deploy/update.config.json', '更新说明.txt']
+UPDATE_FILES = ['deploy/deploy.py', 'deploy/deploy.config.json', '更新说明.txt']
 # Building and running from source.
 BUILD_FILES = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
@@ -76,7 +76,7 @@ for path in sources:
 # A release is only usable if the front end was built and both halves of the
 # migration tooling are present.
 for required in ['dist/index.html', 'compose.yaml', 'deploy/start.sh', 'deploy/start.ps1',
-                 'deploy/update.py', 'deploy/update.config.json',
+                 'deploy/deploy.py', 'deploy/deploy.config.json',
                  'server/index.mjs', 'server/schema.sql',
                  'migration/Export-QuizKitMigration.ps1',
                  'migration/Restore-QuizKitMigration.sh',
@@ -103,7 +103,7 @@ with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     for name, data in sorted(entries.items()):
         info = ZipInfo(name, date_time=STAMP)
         info.create_system = 3
-        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('update.py') else 0o100644) << 16
+        info.external_attr = (0o100755 if name.endswith('.sh') or name.endswith('deploy/deploy.py') else 0o100644) << 16
         info.compress_type = ZIP_DEFLATED
         z.writestr(info, data)
 
@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory(prefix='quizkit-release-check-') as directory:
         assert z.testzip() is None
         assert len(z.namelist()) == len(entries)
         for name in entries:
-            if name.endswith('.sh'):
+            if name.endswith('.sh') or name.endswith('deploy/deploy.py'):
                 assert (z.getinfo(name).external_attr >> 16) & 0o111, f'{name} 未标记为可执行'
         z.extractall(target)
     for name, data in entries.items():
