@@ -3852,8 +3852,17 @@ svg  {
   height:34px
 }
 
+/* 退出登录靠右：名字占满中间（过长时省略），按钮推到最右边。 */
 .sidebar .profile>button  {
-  margin-left:0
+  margin-left:auto;
+  flex:none
+}
+
+.sidebar .profile>div  {
+  flex:1;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis
 }
 
 .main  {
@@ -5016,12 +5025,14 @@ svg  {
   font:inherit;
   font-size:0.84375rem;
   color:var(--text);
-  background:var(--input);
-  border:1px solid var(--line);
+  background:color-mix(in srgb,var(--accent) 5%,var(--bg));
+  border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));
   border-radius:14px
 }
 
+/* 输入框用页面底色填充，和白色的对话卡片区分开；聚焦时变回卡片色，靠绿色描边提示正在输入。 */
 .ai-chat-compose textarea:focus  {
+  background:var(--panel-solid);
   outline:2px solid var(--accent);
   outline-offset:1px
 }
@@ -6413,5 +6424,190 @@ html:not(.view-transitions) .content  {
   }
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*)  {
     animation:none
+  }
+}
+
+/* 手机滑动切题：卡片跟着手指走，上一题/下一题的卡片贴在旁边一起移动。
+   位移由 usePracticeNavigation 写进 .practice-layout 的 --drag；松手后加
+   swipe-settling 让它过渡到终点（切题或弹回）。 */
+@media(max-width:760px)  {
+  .is-practicing .practice-content  {
+    overflow-x:clip
+  }
+  .is-practicing .practice-layout  {
+    position:relative
+  }
+  .is-practicing .practice-main  {
+    touch-action:pan-y pinch-zoom
+  }
+  .swipe-dragging>.practice-main,.swipe-settling>.practice-main  {
+    transform:translateX(var(--drag,0px));
+    will-change:transform
+  }
+  .swipe-peek  {
+    position:absolute;
+    top:var(--peek-top,0px);
+    left:0;
+    width:100%;
+    height:var(--peek-height,100%);
+    overflow:hidden;
+    pointer-events:none;
+    will-change:transform
+  }
+  .swipe-peek[data-side="previous"]  {
+    transform:translateX(calc(var(--drag,0px) - 100% - 16px))
+  }
+  .swipe-peek[data-side="next"]  {
+    transform:translateX(calc(var(--drag,0px) + 100% + 16px))
+  }
+  .swipe-settling>.practice-main,.swipe-settling>.swipe-peek  {
+    transition:transform .26s cubic-bezier(.22,.61,.36,1)
+  }
+}
+
+/* 拉伸展开（手机）：首页导航抽屉从左上角的菜单按钮处伸展出来；练习页的底部弹层
+   从底边向上拉伸，关闭时收回；底部悬浮栏从中间向两边展开，中间按钮换状态时
+   重新展开一次。prefers-reduced-motion 时全部关闭（见文件末尾）。 */
+@media(max-width:760px)  {
+  .app-shell>.sidebar  {
+    transform-origin:22px 22px;
+    transform:scale(.16,.06);
+    opacity:0;
+    visibility:hidden;
+    transition:transform .2s cubic-bezier(.4,0,.6,1),opacity .16s ease,visibility 0s linear .2s
+  }
+  .app-shell>.sidebar.visible  {
+    transform:none;
+    opacity:1;
+    visibility:visible;
+    transition:transform .42s cubic-bezier(.2,1.25,.32,1),opacity .18s ease,visibility 0s
+  }
+  .app-shell>.sidebar.visible nav button,.app-shell>.sidebar.visible .sidebar-bottom  {
+    animation:nav-item-in .32s cubic-bezier(.2,.8,.3,1) both
+  }
+  .app-shell>.sidebar.visible nav button:nth-child(2)  {
+    animation-delay:.03s
+  }
+  .app-shell>.sidebar.visible nav button:nth-child(3)  {
+    animation-delay:.06s
+  }
+  .app-shell>.sidebar.visible nav button:nth-child(4)  {
+    animation-delay:.09s
+  }
+  .app-shell>.sidebar.visible nav button:nth-child(n+5)  {
+    animation-delay:.12s
+  }
+  .app-shell>.sidebar.visible .sidebar-bottom  {
+    animation-delay:.14s
+  }
+  .nav-backdrop  {
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .22s ease
+  }
+  .nav-backdrop.visible  {
+    opacity:1;
+    pointer-events:auto
+  }
+  .practice-sheet:not(.practice-sheet-resizable)[open]  {
+    transform-origin:50% 100%;
+    animation:sheet-stretch .38s cubic-bezier(.2,1.1,.3,1) both
+  }
+  .practice-sheet:not(.practice-sheet-resizable)[open]::backdrop  {
+    animation:scrim-in .25s ease both
+  }
+  .practice-sheet:not(.practice-sheet-resizable).closing  {
+    animation:sheet-collapse .2s cubic-bezier(.4,0,1,1) both
+  }
+  .practice-sheet:not(.practice-sheet-resizable).closing::backdrop  {
+    animation:scrim-out .2s ease both
+  }
+  .mobile-answer-bar  {
+    animation:bar-stretch .44s cubic-bezier(.2,1,.3,1) backwards
+  }
+  .mobile-bar-action  {
+    display:grid;
+    min-width:0;
+    animation:action-stretch .3s cubic-bezier(.2,1,.3,1) backwards
+  }
+}
+
+@keyframes nav-item-in  {
+  from  {
+    opacity:0;
+    transform:translateX(-10px)
+  }
+  to  {
+    opacity:1;
+    transform:none
+  }
+}
+
+@keyframes sheet-stretch  {
+  0%  {
+    opacity:.35;
+    transform:translateY(22%) scaleY(.7)
+  }
+  60%  {
+    opacity:1;
+    transform:translateY(-1%) scaleY(1.012)
+  }
+  100%  {
+    opacity:1;
+    transform:none
+  }
+}
+
+@keyframes sheet-collapse  {
+  from  {
+    opacity:1;
+    transform:none
+  }
+  to  {
+    opacity:0;
+    transform:translateY(24%) scaleY(.72)
+  }
+}
+
+@keyframes scrim-out  {
+  from  {
+    opacity:1
+  }
+  to  {
+    opacity:0
+  }
+}
+
+@keyframes bar-stretch  {
+  from  {
+    opacity:.2;
+    clip-path:inset(0 42% 0 42% round 28px)
+  }
+  to  {
+    opacity:1;
+    clip-path:inset(0 0 0 0 round 28px)
+  }
+}
+
+@keyframes action-stretch  {
+  from  {
+    opacity:.4;
+    clip-path:inset(0 32% 0 32% round 14px)
+  }
+  to  {
+    opacity:1;
+    clip-path:inset(0 0 0 0 round 14px)
+  }
+}
+
+@media(prefers-reduced-motion:reduce)  {
+  .app-shell>.sidebar,.app-shell>.sidebar.visible,.nav-backdrop  {
+    transition:none
+  }
+  .app-shell>.sidebar.visible nav button,.app-shell>.sidebar.visible .sidebar-bottom,.practice-sheet[open],.practice-sheet[open]::backdrop,.practice-sheet.closing,.practice-sheet.closing::backdrop,.mobile-answer-bar,.mobile-bar-action  {
+    animation:none
+  }
+  .swipe-settling>.practice-main,.swipe-settling>.swipe-peek  {
+    transition:none
   }
 }

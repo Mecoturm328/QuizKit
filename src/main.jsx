@@ -241,7 +241,7 @@ function App() {
               }
             }}>
     <LogOut size={16} />
-  </button></div></div></aside>{mobileNav && <div className="nav-backdrop" onClick={() => setMobileNav(false)} />}<main className={'main ' + (page === 'practice' ? 'is-practicing' : '')}><button className="mobile-nav-trigger glass" aria-label="打开导航" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}>
+  </button></div></div></aside><div className={'nav-backdrop' + (mobileNav ? ' visible' : '')} aria-hidden="true" onClick={() => setMobileNav(false)} /><main className={'main ' + (page === 'practice' ? 'is-practicing' : '')}><button className="mobile-nav-trigger glass" aria-label="打开导航" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}>
               <Menu size={21} />
             </button><div key={page} className={'content ' + (page === 'practice' ? 'practice-content' : '')}>
  {['home', 'banks'].includes(page) && <><div className="page-heading">

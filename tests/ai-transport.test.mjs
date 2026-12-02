@@ -96,3 +96,31 @@ test('拒绝重定向、无效 JSON，并保留超时控制', async () => {
     await new Promise(resolve => server.close(resolve));
   }
 });
+test('非 2xx 带上上游状态码，提示语不变，便于区分「不支持工具」和密钥、额度问题', async () => {
+  const server = http.createServer((req, res) => {
+    res.statusCode = Number(req.url.slice(1));
+    res.setHeader('Content-Type', 'application/json');
+    res.end('{"error":{"message":"tools is not supported"}}');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const port = server.address().port,
+      address = {
+        address: '127.0.0.1',
+        family: 4
+      };
+    for (const status of [400, 401, 404, 422, 429, 500]) {
+      await assert.rejects(postAIJson(new URL(`http://127.0.0.1:${port}/${status}`), address, '{}'), error => {
+        assert.equal(error.status, 502);
+        assert.equal(error.upstreamStatus, status);
+        assert.equal(error.message, `AI 服务返回 ${status}，请检查地址、密钥、模型名称和额度`);
+        assert.doesNotMatch(error.message, /not supported/, '上游返回的内容不进入提示语');
+        return true;
+      });
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

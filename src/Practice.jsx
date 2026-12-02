@@ -6,6 +6,7 @@ import PracticeSheet from './PracticeSheet';
 import PracticeSidebar from './PracticeSidebar';
 import QuestionProgress from './QuestionProgress';
 import QuestionPrompt from './QuestionPrompt';
+import QuestionPeek from './QuestionPeek';
 import RichText from './RichText';
 import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
@@ -412,7 +413,8 @@ export default function Practice({
   const {
     surfaceProps: navigationProps,
     navigate: navigatePractice,
-    transitioning: navigationAnimating
+    transitioning: navigationAnimating,
+    peeking
   } = usePracticeNavigation({
     questionId: q?.id,
     questionIndex: index,
@@ -458,6 +460,8 @@ export default function Practice({
     answerText: result ? formatAnswer(answer) : '',
     shuffleOptions: config.shuffleOptions
   });
+  // The bottom bar's middle action; a new key replays its stretch-in when it changes.
+  const barMode = memorizing ? 'study' : result ? 'analysis' : subjective ? 'subjective' : submitOnSelect ? 'tap' : 'submit';
   const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quote={q ? quoteRequest(q, {
     number: index + 1
   }) : null} quickAction={{
@@ -701,6 +705,8 @@ export default function Practice({
  {aiAvailable && !isMobile && !showProgress && <div className="ai-launch-inline">
    {aiLaunch}
  </div>}</div>
+ {peeking && <QuestionPeek side="previous" question={questions[index - 1]} number={index} record={questions[index - 1] && records.current[questions[index - 1].id]} memorizing={memorizing} />}
+ {peeking && <QuestionPeek side="next" question={questions[index + 1]} number={index + 2} record={questions[index + 1] && records.current[questions[index + 1].id]} memorizing={memorizing} />}
  {!isMobile && showProgress && <PracticeSidebar>
    {progressPanel}
    {aiAvailable && aiLaunch}
@@ -714,14 +720,14 @@ export default function Practice({
  {isMobile && <><div className="mobile-answer-bar" aria-label="答题操作" inert={navigationAnimating || undefined}><button className="secondary" disabled={index === 0 || busy} onClick={() => navigatePractice('previous')} aria-label="上一题">
    <ChevronLeft size={18} />
    <span>上一题</span>
- </button>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary ai-launch-mobile" onClick={() => {
-          openPanel('analysis');
-        }}>
+ </button><div className="mobile-bar-action" key={barMode}>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary ai-launch-mobile" onClick={() => {
+            openPanel('analysis');
+          }}>
    <Sparkles size={17} />
    <span>AI 解析</span>
  </button> : subjective ? <button className="primary" disabled={busy} onClick={() => {
-          if (answer?.trim() || answerImages.length) void gradeAnswer(); else if (reference) openPanel('analysis'); else void revealReference();
-        }}>
+            if (answer?.trim() || answerImages.length) void gradeAnswer(); else if (reference) openPanel('analysis'); else void revealReference();
+          }}>
           {grading ? <Loader2 className="spin" size={17} /> : <Sparkles size={17} />}
           <span>
             {grading ? '评分中' : answer?.trim() || answerImages.length ? 'AI 评分' : reference ? 'AI 解析' : '查看答案'}
@@ -731,7 +737,7 @@ export default function Practice({
         </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()}>
           {busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}
           <span>{busy ? '提交中' : '提交答案'}</span>
-        </button>}<button className="secondary" disabled={busy} onClick={() => {
+        </button>}</div><button className="secondary" disabled={busy} onClick={() => {
           if (index === questions.length - 1) {
             setFinished(true);
             refresh();

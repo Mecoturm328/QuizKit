@@ -6,7 +6,8 @@ export default function Auth({
   onLogin,
   notify
 }) {
-  const [register, setRegister] = useState(true),
+  // 默认显示登录：已有账号的人是绝大多数，注册只在第一次用得到。
+  const [register, setRegister] = useState(false),
     [busy, setBusy] = useState(false);
   async function submit(e) {
     e.preventDefault();

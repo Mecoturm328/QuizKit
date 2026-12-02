@@ -84,7 +84,7 @@ pnpm format:check      # 只检查，不改文件
 
 `deploy/deploy.py` + `deploy/deploy.config.json`，取代了原来的 `update.sh`/`update.ps1` 和后来的 `update.py`/`update.config.json`。拷这两个文件到服务器就能跑：有部署就更新，没有就初次部署。
 
-**`deploy.py` 是用户在多个项目间共用的统一部署脚本**（另一份在 HR 培训看板项目里），不是 QuizKit 专属代码：里面不能出现 QuizKit 的名字，项目相关的一切放进 `deploy.config.json`。改它要保持通用，并告诉用户同步回共用的那份。集成时相对共用版改过三处（见 V4.5 更新说明）：`unfinished_first_deploy()` 只在本部署确实有一次没做完的初次部署时才接着做——单凭「没有容器在运行」会把 `docker compose stop` 过、或少了 `--project` 的已有部署当成初次部署去跑 `start.sh`，项目名不对时会建出一个空数据库。「确实没做完」看两样，任一即可：运行记录停在 `deploying`/`awaiting_review`，或 `deploy/.first-deploy-pending` 标记还在。标记是必需的：运行记录在 `$HOME` 下，换成 sudo 重跑（HOME=/root）就读不到；`deploy_fresh` 写标记，初次部署完成或任何一次更新成功时删掉。这时连不上 docker 要直接报错，不能掉进更新流程——那会重新克隆、报一个误导人的「未找到 .env」并覆盖运行记录；仓库换主机或改成 SSH 时 `source.username` 和令牌一起丢掉。
+**`deploy.py` 是用户在多个项目间共用的统一部署脚本**（另一份在 HR 培训看板项目里），不是 QuizKit 专属代码：里面不能出现 QuizKit 的名字，项目相关的一切放进 `deploy.config.json`。改它要保持通用，并告诉用户同步回共用的那份。这三处修正已同步回共用的那份（`T 统一部署脚本【需集成】.zip`，README 的「更新记录」一节）：`unfinished_first_deploy()` 只在本部署确实有一次没做完的初次部署时才接着做——单凭「没有容器在运行」会把 `docker compose stop` 过、或少了 `--project` 的已有部署当成初次部署去跑 `start.sh`，项目名不对时会建出一个空数据库。「确实没做完」以 `deploy/.first-deploy-pending` 标记为准（`deploy_fresh` 写下，初次部署完成或任何一次更新成功时删掉）。运行记录停在 `deploying`/`awaiting_review` 只在这次是从项目外面运行时才作数（兼容旧版本开始、没有标记的初次部署）：运行记录在 `$HOME` 下，换成 sudo 重跑（HOME=/root）就读不到，反过来 sudo 做完的初次部署也清不掉用户那份——单凭它，服务停掉后从项目里运行会把早已部署好的项目再当成初次部署（`tests/deploy-tool.test.mjs` 有这条用例）。这时连不上 docker 要直接报错，不能掉进更新流程——那会重新克隆、报一个误导人的「未找到 .env」并覆盖运行记录；仓库换主机或改成 SSH 时 `source.username` 和令牌一起丢掉。
 
 旧名字仍然认：`LEGACY_SCRIPT_NAMES`/`LEGACY_CONFIG_NAMES`。脚本同目录没有 `deploy.config.json` 时先读同目录的 `update.config.json`（把新 `deploy.py` 直接放到旧脚本旁边就能用），再找项目根目录和上一级；成功后 `tidy` 删掉各处旧名字的副本，包括 `deploy/` 里的。配置 `firstDeploy` 刻意不设 `envFile`/`envTemplate`：`deploy/start.sh` 自己生成带随机密码的 `.env`，从 `.env.example` 复制会装上占位密码，而 `start.sh` 不拦它。
 
@@ -157,7 +157,12 @@ HTTPS 令牌存在 `source.token` 而不是拼进 `url`：`authenticated()` 在�
 
 页面切换只能经由 `main.jsx` 的 `setPage`：它用 `document.startViewTransition` 包住状态更新做交叉淡化，不支持的浏览器由 `.content` 按页面重挂载后淡入，`prefers-reduced-motion` 时直接切换。直接调用 `setPageState` 会让那次切换没有渐变，`tests/practice-ai.test.mjs` 守着这一点。
 
-按条件渲染的弹出层要播退场动画，用 `ui.jsx` 的 `usePresence(open, ms)`：关闭后先保留 `ms` 毫秒、带上 `closing` 类并设为 `inert`，再卸载。所有动画都在 `prefers-reduced-motion: reduce` 下关闭。
+按条件渲染的弹出层要播退场动画，用 `ui.jsx` 的 `usePresence(open, ms)`：关闭后先保留 `ms` 毫秒、带上 `closing` 类并设为 `inert`，再卸载。所有动画都在 `prefers-reduced-motion: reduce` 下关闭（`tests/ui-motion.test.mjs` 逐项核对）。
+
+手机上的「拉伸展开」（`styles.css` 末尾）：
+- 首页导航抽屉 `.app-shell>.sidebar` 从左上角菜单按钮处缩放展开、收回。它前面那条桌面浮动导航栏的 `.sidebar { transition: width …, background … }` 会把手机上的 `transform` 过渡整个盖掉（之前抽屉就是这样直接跳出来的），所以拉伸规则必须写在它之后、选择器更具体。遮罩 `.nav-backdrop` 常驻、靠 `visible` 类淡入淡出，关闭时 `pointer-events:none`。
+- 练习页底部弹层（`PracticeSheet` 非 `resizeKey` 的）打开时 `sheet-stretch`；从弹层里关（×、Esc/返回、点空白）走 `requestClose`：先加 `closing` 类播 `sheet-collapse`，`SHEET_CLOSE_MS` 后再 `onClose`。父组件直接卸载（比如点答题卡里的题号跳题）就直接消失，不播收回。
+- 底部悬浮栏进入时 `bar-stretch`（clip-path 从中间向两边展开，不会把文字压扁）；中间按钮包在 `.mobile-bar-action` 里、以 `barMode` 为 key，换状态时重新挂载、再展开一次。
 
 ## PWA
 
@@ -188,11 +193,16 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 
 ## AI 答疑
 
-`server/ai-chat.mjs`，按 `(user_id, bank_id)` 存一段对话。每次请求重新组装上下文：题库全部题目的索引 + 当前题目的完整内容和答案 + 最近若干轮对话。
+`server/ai-chat.mjs`，按 `(user_id, bank_id)` 存一段对话。每次请求重新组装上下文：题库概况（`bankOverview`：总题数、各题型数量、标签）+ 开头几题（`OUTLINE_HEAD_BUDGET`）+ 当前题目的完整内容和答案 + 最近若干轮对话；其余题目由模型通过工具查询（`search_questions`、`get_questions`、`list_questions`）。工具、对话循环、退回和记忆都在 `server/ai-tools.mjs`，是纯函数，可脱离数据库测试（`tests/ai-tools.test.mjs`）。以前是把整个题库的索引按 6000 字截断后塞进提示词，大题库后面的题模型根本看不到——不要改回去。
 
-两个预算常量都要留着：`BANK_CONTEXT_BUDGET` 截断题库索引，`HISTORY_TURNS` 限制带上的历史轮次。整段上下文每轮都会重发，用户为这些 token 付费，500 题的题库不加约束会非常贵。索引被截断时会在文本里写明只列出了一部分，避免模型把它当成完整题库。
+预算常量都要留着：`HISTORY_TURNS` 限制带上的历史轮次；`OUTLINE_HEAD_BUDGET` 是提示词里的索引开头；`MAX_TOOL_ROUNDS`/`MAX_CALLS_PER_ROUND`/`TOOL_RESULT_LIMIT`/`TOOL_BUDGET`/`DETAIL_LIMIT` 限制查询（结果每轮都会重发，用户为这些 token 付费）；`BANK_CONTEXT_BUDGET` 只用于不支持工具的服务，截断时在文本里写明只列出了一部分。
 
-题库内容是不可信数据，提示词里明确要求不执行其中的指令——和 `server/ai.mjs` 的 `importPrompt` 同样处理。
+- 工具只作用于 handler 已按 `user_id` 和 `bank_id` 查出的 rows，参数里没有题库或账号，不能越界。参数用 zod 校验，坏参数、坏 JSON、未知工具都变成给模型看的错误结果，执行器不抛异常。
+- 工具消息不入库：`ai_conversations` 只存用户消息和最终回答（可带 `lookups`），发回模型的历史只有 role/content。
+- 发给模型的每条用户消息前加「[提问时在看题库第 K 题]」（按存下的 `questionId` 现算）。前端的「第 N 题」是练习列表里的序号，按错题、题型或随机练习时和题库题号不同，而工具按题库题号查；不加这个，几轮之后模型会把「第 3 题」查成题库第 3 题。只有模型看得到，存下和显示的仍是原话。
+- `postAIJson` 的错误带 `upstreamStatus`；只有 400/404/422 才不带工具重试一次（401/403/429/5xx 不重试），重试成功才按用户+地址+模型在进程内记住一小时（`createToolSupportMemo`）。`callAI` 不带工具，评分、导入、解析、测试连接的行为不变；需要原始消息（含 tool_calls）时用 `aiClient().complete`。
+
+题库内容和工具查询结果都是不可信数据，提示词里明确要求不执行其中的指令——和 `server/ai.mjs` 的 `importPrompt` 同样处理。
 
 界面上 AI 只有这一个对话入口：电脑端是侧栏进度下方的 `aiLaunch`，手机端是底栏，弹窗里只放 `AIChat`。输入框上方两个快捷按钮：「引用当前题目」（`quote`，`quoteRequest()` 只给题号和题干开头，不带答案；完整题目和答案由服务端按 `questionId` 附上）和「解析当前题目」（`quickAction`）。
 
@@ -204,7 +214,9 @@ manifest 里的快捷方式打开 `/?view=<page>`。项目没有路由，这个�
 
 `src/main.jsx` 只剩 `App`（页面切换、全局状态、通知）和挂载。页面各自成模块：`Auth`、`HomeDashboard`、`Collection`、`QuizSetup`、`Practice`、`ImportPage`、`SettingsPage`、`QuestionManager`。`src/ui.jsx` 放共用的 `Logo`、`Spinner`、`Empty`、`Toggle`、`Modal`。
 
-`Practice.jsx` 是最大的一块，练习页的交互拆了出去：`usePracticeNavigation.js` 管切题，`practice-utils.mjs` 管选项打乱、初始答案、分组统计，`practice-swipe.mjs` 管手势，`practice-slide-motion.mjs` 管切题动画。这些 `.mjs` 是纯函数，`tests/` 里直接用 Node 测，不需要浏览器。
+`Practice.jsx` 是最大的一块，练习页的交互拆了出去：`usePracticeNavigation.js` 管切题，`practice-utils.mjs` 管选项打乱、初始答案、分组统计，`practice-swipe.mjs` 管手势，`practice-drag.mjs` 管跟手拖动的规则，`practice-slide-motion.mjs` 管按钮和键盘切题的动画。这些 `.mjs` 是纯函数，`tests/` 里直接用 Node 测，不需要浏览器。
+
+手机上滑动切题是跟手的：`practice-swipe.mjs` 的 drag 模式在手势明显横向（`dragIntent`）后每次移动都回调 `drag.move(dx)`，松手时 `dragRelease` 决定切题还是弹回（过 1/4 宽或同向快甩）。`usePracticeNavigation` 把位移写进 `.practice-layout` 的 `--drag`（不触发 React 渲染），当前卡片和 `QuestionPeek`（上一题、下一题的只读预览，`inert`）一起按它平移；松手后加 `swipe-settling` 过渡到终点，切题时在新题渲染的同一次提交里复位（`useLayoutEffect` 盯着 `questionId`），预览卡片就被真卡片无缝替换。`DRAG_GAP` 要和样式里的 16px 一致（测试核对）。减少动态效果时不传 drag，退回松手才切题的老行为；按钮和键盘切题仍走 `practice-slide-motion`。
 
 所有请求走 `src/api.js` 的 `api()`，它负责加 CSRF 头和把非 2xx 转成带 `status` 的 Error。
 

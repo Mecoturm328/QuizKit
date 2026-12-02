@@ -497,15 +497,25 @@ class Deployer:
         """Project files present but nothing of it running: a first deployment
         that stopped for the env file to be filled in, or whose start failed.
 
-        Only when this deployment's journal says the last run was such a first
-        deployment. "Nothing running" alone is not enough: an operator may have
-        run `docker compose stop`, or the deployment may use `-p NAME` without
-        --project here; starting it as a first deployment would then skip the
-        update or, under the wrong project name, create a second, empty
-        database next to the real one. Those go to the normal checks, which
-        explain how to start the services."""
+        Only when there is evidence that a first deployment was left unfinished.
+        "Nothing running" alone is not enough: an operator may have run `docker
+        compose stop`, or the deployment may use `-p NAME` without --project
+        here; starting it as a first deployment would then skip the update or,
+        under the wrong project name, create a second, empty database next to
+        the real one. Those go to the normal checks, which explain how to start
+        the services.
+
+        The evidence is the marker deploy_fresh leaves in the tools directory
+        (removed once the first deployment or any later update succeeds). The
+        journal is not enough on its own: it lives under $HOME, so a first
+        deployment finished with sudo (another HOME) cannot clear the one an
+        earlier run as the user left at awaiting_review, and that stale entry
+        would restart a long finished deployment. It still counts when this run
+        was started from outside the project — where a first deployment is run —
+        which covers first deployments begun by a version without the marker."""
         journal_says = (previous or {}).get('state') in ('deploying', 'awaiting_review')
-        if not journal_says and not (self.tools / PENDING_MARKER).is_file():
+        started_outside = not is_inside(self.script.parent, self.target)
+        if not (self.tools / PENDING_MARKER).is_file() and not (journal_says and started_outside):
             return False
         first = self.first_deploy_settings()
         if not first.get('command') or not self.config.get('require', {}).get('runningServices'):
@@ -609,6 +619,8 @@ class Deployer:
         if command and require.get('runningServices') and not self.docker.compose(['ps', '-q'], cwd=self.target).strip():
             raise UpdateError(
                 f'{self.target} 已有项目文件，但没有任何服务在运行。\n'
+                f'如果是已经部署过、服务被停掉了：在该目录运行 docker compose up -d 启动服务；'
+                f'原来用 docker compose -p 名称 部署的，加上 --project 名称 再运行本脚本。\n'
                 f'如果是初次部署、刚填好 .env，请在该目录运行：{" ".join(command)}\n'
                 f'服务启动后，以后再用 {HINT} 更新。')
         for service in require.get('runningServices', []):

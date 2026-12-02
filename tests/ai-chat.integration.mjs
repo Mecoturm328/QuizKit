@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import http from 'node:http';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
@@ -103,7 +103,11 @@ test('AI 答疑：题库共享上下文、题目随请求发送、跨账号隔�
     assert.equal(second.data.messages.length, 4, '同题库换题后应接着原对话');
     const history = seen[1].filter(m => m.role !== 'system');
     assert.equal(history.length, 3, '第二轮应带上上一轮的问答');
-    assert.equal(history[0].content, '这道题怎么理解？');
+    // 发给模型的用户消息前附上提问时所看题目的题库题号（练习序号可能和题库题号不同）；
+    // 存下来、显示给用户的仍是原话。
+    assert.equal(history[0].content, '[提问时在看题库第 1 题] 这道题怎么理解？');
+    assert.equal(history[2].content, '[提问时在看题库第 2 题] 那下一题呢？');
+    assert.equal(second.data.messages[0].content, '这道题怎么理解？', '存下的消息不带系统附注');
 
     // 另一个题库是另一段对话
     assert.deepEqual((await a('/ai/chat/' + other.id)).data.messages, [], '不同题库的对话应彼此独立');
@@ -130,7 +134,186 @@ test('AI 答疑：题库共享上下文、题目随请求发送、跨账号隔�
     assert.equal((await a('/ai/chat/' + other.id)).data.messages.length, 2, '删除一个题库的对话不得影响其他题库');
   } finally {
     model.close();
-    for (const id of users) await pool.query('DELETE FROM users WHERE id=$1', [id]);
-    await pool.end();
+  }
+});
+after(async () => {
+  for (const id of users) await pool.query('DELETE FROM users WHERE id=$1', [id]);
+  await pool.end();
+});
+
+// A fake OpenAI-compatible model on a random port. `answer(body)` returns
+// [status, json] for each request; every request body is recorded.
+async function fakeModel(answer) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => raw += chunk);
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      seen.push(body);
+      const [status, json] = answer(body);
+      res.writeHead(status, {
+        'Content-Type': 'application/json'
+      });
+      res.end(JSON.stringify(json));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return {
+    seen,
+    url: `http://127.0.0.1:${server.address().port}/v1`,
+    close: () => server.close()
+  };
+}
+const text = content => [200, {
+  choices: [{
+    message: {
+      role: 'assistant',
+      content
+    },
+    finish_reason: 'stop'
+  }],
+  usage: {
+    total_tokens: 5
+  }
+}];
+
+// 300 questions: the old prompt only carried the first 6000 characters of the
+// outline, so question 287 was invisible to the model.
+const marker = '专属题干：ＴＣＰ 三次握手的第三步发送什么报文？';
+async function bigBank(request) {
+  const saved = await request('/import/save', {
+    name: 'AI 查询题库测试',
+    questions: Array.from({
+      length: 300
+    }, (_, i) => ({
+      type: 'single',
+      prompt: i === 286 ? marker : `第 ${i + 1} 题：这是一道用来撑大题库的普通单选题，题干写得稍微长一些以占满索引预算。`,
+      options: [{
+        id: 'A',
+        text: 'ACK'
+      }, {
+        id: 'B',
+        text: 'FIN'
+      }],
+      answer: 'A',
+      explanation: i === 286 ? '第三次握手由客户端发送 ACK。' : '普通解析。'
+    }))
+  });
+  assert.equal(saved.status, 201);
+  return saved.data;
+}
+test('AI 答疑：模型通过工具查到第 287 题，工具消息不进入保存的对话', async () => {
+  const model = await fakeModel(body => {
+    const results = (body.messages || []).filter(m => m.role === 'tool');
+    if (body.tools && !results.length) return [200, {
+      choices: [{
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{
+            id: 'call_287',
+            type: 'function',
+            function: {
+              name: 'get_questions',
+              arguments: '{"numbers":[287]}'
+            }
+          }]
+        },
+        finish_reason: 'tool_calls'
+      }],
+      usage: {
+        total_tokens: 3
+      }
+    }];
+    return text('第 287 题考三次握手，第三步发送 ACK。');
+  });
+  try {
+    const a = await client('chattool' + Date.now());
+    await a('/ai/config', {
+      baseUrl: model.url,
+      model: 'tool-model',
+      maxTokens: 2048,
+      temperature: 0.3
+    }, 'PUT');
+    const bank = await bigBank(a);
+    const first = await a('/ai/chat', {
+      bankId: bank.id,
+      message: '第 287 题考的是什么？'
+    });
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    assert.equal(model.seen.length, 2, '一次查询加一次回答');
+    const [ask, answer] = model.seen;
+    assert.deepEqual(ask.tools.map(t => t.function.name).sort(), ['get_questions', 'list_questions', 'search_questions']);
+    assert.equal(ask.tool_choice, 'auto');
+    const system = ask.messages.find(m => m.role === 'system').content;
+    assert.ok(system.includes('共 300 题'), '提示词里有整个题库的概况');
+    assert.ok(!system.includes(marker), '第 287 题不在提示词里，只能靠查询得到');
+    const tool = answer.messages.find(m => m.role === 'tool');
+    assert.equal(tool.tool_call_id, 'call_287');
+    assert.ok(tool.content.includes(marker), '查询结果应把第 287 题送到模型');
+    assert.ok(tool.content.includes('第三次握手由客户端发送 ACK'), '查询结果应带上解析');
+    assert.deepEqual(answer.messages.find(m => m.role === 'assistant').tool_calls[0].id, 'call_287');
+    assert.equal(first.data.messages.length, 2);
+    assert.equal(first.data.messages[1].content, '第 287 题考三次握手，第三步发送 ACK。');
+    assert.equal(first.data.messages[1].lookups, 1);
+    assert.equal(first.data.usage.total_tokens, 8, '两次调用的用量合计');
+
+    // 保存的对话只有用户和助手的消息
+    const stored = (await a('/ai/chat/' + bank.id)).data.messages;
+    assert.deepEqual(stored.map(m => m.role), ['user', 'assistant']);
+    assert.ok(stored.every(m => !('tool_calls' in m) && !('tool_call_id' in m)));
+
+    // 下一轮带回去的历史也只有 role/content
+    await a('/ai/chat', {
+      bankId: bank.id,
+      message: '那第 1 题呢？'
+    });
+    const next = model.seen[2].messages.filter(m => m.role !== 'system');
+    assert.deepEqual(next.map(m => m.role), ['user', 'assistant', 'user']);
+    assert.ok(next.every(m => Object.keys(m).sort().join() === 'content,role'), '历史里不能带工具消息或额外字段');
+  } finally {
+    model.close();
+  }
+});
+test('AI 答疑：服务不支持 tools 参数时不带工具重试，并在之后直接不带工具', async () => {
+  const model = await fakeModel(body => body.tools ? [400, {
+    error: {
+      message: 'tools not supported'
+    }
+  }] : text('不带工具的回答'));
+  try {
+    const a = await client('chatplain' + Date.now());
+    await a('/ai/config', {
+      baseUrl: model.url,
+      model: 'plain-model',
+      maxTokens: 2048,
+      temperature: 0.3
+    }, 'PUT');
+    const bank = await bigBank(a);
+    const first = await a('/ai/chat', {
+      bankId: bank.id,
+      message: '这个题库讲什么？'
+    });
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    assert.equal(first.data.messages[1].content, '不带工具的回答');
+    assert.equal(model.seen.length, 2);
+    assert.ok(model.seen[0].tools, '先尝试带工具');
+    assert.equal(model.seen[1].tools, undefined, '重试不带工具');
+    const system = model.seen[1].messages.find(m => m.role === 'system').content;
+    assert.match(system, /只列出前 \d+ 题/, '退回的索引要说明只是一部分');
+    assert.ok(system.length < 16000, '退回的索引仍受预算约束');
+
+    // 记住这个模型不支持工具，下一条消息不再先失败一次
+    const second = await a('/ai/chat', {
+      bankId: bank.id,
+      message: '再问一次'
+    });
+    assert.equal(second.status, 200);
+    assert.equal(model.seen.length, 3);
+    assert.equal(model.seen[2].tools, undefined);
+  } finally {
+    model.close();
   }
 });

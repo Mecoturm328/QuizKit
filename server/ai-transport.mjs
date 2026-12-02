@@ -32,8 +32,12 @@ export function postAIJson(url, address, body, {
       response.on('error', reject);
       response.on('end', () => {
         // Do not redirect a request carrying API credentials to another endpoint.
+        // upstreamStatus lets a caller tell "this request shape was refused"
+        // (e.g. a server without function calling) from key/quota/server
+        // errors; the client still sees the generic 502.
         if (response.statusCode < 200 || response.statusCode >= 300) return reject(Object.assign(new Error(`AI 服务返回 ${response.statusCode}，请检查地址、密钥、模型名称和额度`), {
-          status: 502
+          status: 502,
+          upstreamStatus: response.statusCode
         }));
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString()));

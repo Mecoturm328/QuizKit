@@ -1740,3 +1740,61 @@ test('正常更新成功后不会留下初次部署的标记', async t => {
   assert.equal(result.code, 0, result.output);
   assert.ok(!existsSync(path.join(target, 'deploy', '.first-deploy-pending')), '服务在运行、更新成功，说明初次部署早就完成了');
 });
+test('另一个 HOME 下留着过时的「初次部署没做完」记录：部署早已完成、服务停着时，从项目里运行也不会再跑 start.sh', async t => {
+  const place = await sandbox(t);
+  const where = await bareMachine(place);
+  const flag = path.join(place.base, 'services-running');
+  const asUser = path.join(place.base, 'state-user');
+  // 第一次以用户身份运行，start.sh 失败：用户的运行记录停在 deploying。
+  assert.equal((await run(place, where, {
+    env: {
+      FAKE_START_FAIL: '1',
+      FAKE_RUNNING_FLAG: flag,
+      XDG_STATE_HOME: asUser
+    }
+  })).code, 1);
+  // 用 sudo（另一个 HOME）接着做完：标记删掉，但用户那份运行记录清不到。
+  const done = await run(place, where, {
+    env: {
+      FAKE_RUNNING_FLAG: flag,
+      XDG_STATE_HOME: path.join(place.base, 'state-root')
+    }
+  });
+  assert.equal(done.code, 0, done.output);
+  const target = path.join(place.base, 'site');
+  assert.ok(!existsSync(path.join(target, 'deploy', '.first-deploy-pending')));
+  // 真实的 start.sh 会生成 .env；测试里的假 start.sh 不生成，这里补上。
+  await writeFile(path.join(target, '.env'), 'POSTGRES_PASSWORD=keep-me\n');
+  // 之后服务被停掉，再以用户身份从项目里运行。
+  const stopped = await run(place, target, {
+    env: {
+      FAKE_RUNNING_FLAG: path.join(place.base, 'stopped-now'),
+      XDG_STATE_HOME: asUser
+    }
+  });
+  assert.equal(stopped.code, 1, stopped.output);
+  assert.doesNotMatch(stopped.output, /继续上次未完成的初次部署/);
+  assert.match(stopped.output, /docker compose up -d/, '要提示怎么把停掉的服务启动起来');
+  assert.equal((await calls(place)).filter(line => line === 'start.sh').length, 2, '只有前两次运行执行过 start.sh');
+});
+test('旧版本开始、没有标记的初次部署：从项目外面重跑同一个脚本，仍按运行记录接着部署', async t => {
+  const place = await sandbox(t);
+  const where = await bareMachine(place);
+  const flag = path.join(place.base, 'services-running');
+  assert.equal((await run(place, where, {
+    env: {
+      FAKE_START_FAIL: '1',
+      FAKE_RUNNING_FLAG: flag
+    }
+  })).code, 1);
+  // 模拟旧版本：它不写标记。
+  await rm(path.join(place.base, 'site', 'deploy', '.first-deploy-pending'));
+  const resumed = await run(place, where, {
+    env: {
+      FAKE_RUNNING_FLAG: flag
+    }
+  });
+  assert.equal(resumed.code, 0, resumed.output);
+  assert.match(resumed.output, /继续上次未完成的初次部署/);
+  assert.equal((await calls(place)).filter(line => line.startsWith('git clone')).length, 1);
+});
