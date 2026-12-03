@@ -1,17 +1,18 @@
-import { ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, KeyRound, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, History, KeyRound, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Modal } from './ui';
 import PromptImageEditor from './PromptImageEditor';
 import QuestionPrompt from './QuestionPrompt';
 import React, { useEffect, useRef, useState } from 'react';
 import ReferenceContent from './ReferenceContent';
 import { api, typeLabels } from './api';
-import { importSchema, isSubjective } from '../server/questions.mjs';
+import { bankFileSchema, isSubjective, recordsSummary } from '../server/questions.mjs';
 export default function ImportPage({
   notify,
   onSaved,
   goSettings
 }) {
   const [ruleNotice, setRuleNotice] = useState(''),
+    [recordsSkipped, setRecordsSkipped] = useState(0),
     [importImages, setImportImages] = useState([]);
   const [phase, setPhase] = useState('upload'),
     [text, setText] = useState(''),
@@ -38,6 +39,7 @@ export default function ImportPage({
         method: 'POST',
         body: form
       });
+      setRecordsSkipped(data.recordsSkipped || 0);
       if (data.structured) {
         setDraft(data.structured);
         setPhase('preview');
@@ -65,6 +67,7 @@ export default function ImportPage({
           images: importImages
         }
       });
+      setRecordsSkipped(0);
       setDraft(data.structured);
       setRuleNotice('');
       setPhase('preview');
@@ -88,6 +91,7 @@ export default function ImportPage({
           text
         }
       });
+      setRecordsSkipped(0);
       setDraft(data.structured);
       setPhase('preview');
     } catch (e) {
@@ -99,11 +103,13 @@ export default function ImportPage({
   async function save() {
     setBusy(true);
     try {
-      await api('/import/save', {
+      const saved = await api('/import/save', {
         method: 'POST',
         body: draft
       });
-      notify(`已导入 ${draft.questions.length} 道题目`);
+      const r = saved.restored,
+        skipped = recordsSkipped + (r?.skipped || 0);
+      notify(`已导入 ${draft.questions.length} 道题目` + (r?.questions ? `，恢复 ${r.questions} 道题的答题记录（${r.attempts} 次作答${r.changed ? `；其中 ${r.changed} 道改过题目，掌握进度从头计算` : ''}）` : '') + (skipped ? `；${skipped} 道题的答题记录不是本账号导出的或被改动过，未导入` : ''));
       onSaved();
     } catch (e) {
       notify(e.message, 'error');
@@ -111,6 +117,10 @@ export default function ImportPage({
       setBusy(false);
     }
   }
+  const summary = draft ? recordsSummary(draft.questions) : {
+    questions: 0,
+    attempts: 0
+  };
   return <><div className="page-heading">
     <div><h1>导入题目</h1><p>上传文档或粘贴文字，核对后保存为题库。</p></div>
   </div><div className="import-steps">
@@ -135,7 +145,7 @@ export default function ImportPage({
    <p>或点击下方按钮，从设备中选择文件</p>
    <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.json" onChange={e => upload(e.target.files[0])} />
    <button className="primary" disabled={busy} onClick={() => fileRef.current.click()}>{busy ? <Loader2 size={17} className="spin" /> : <Upload size={17} />} {busy ? '正在读取文档…' : '选择文件'}</button>
-   <small>PDF、DOCX、XLSX、CSV、TXT、Markdown、JSON · 最大 10 MB</small>
+   <small>PDF、DOCX、XLSX、CSV、TXT、Markdown、JSON · 最大 10 MB（导出的题库 JSON 最大 45 MB）</small>
  </div><div className="or-divider"><span />或者直接粘贴文字<span /></div><textarea className="paste-input" value={text} onChange={e => setText(e.target.value)} placeholder={'1.【单选题】以下哪个是关系型数据库？\nA. PostgreSQL\nB. Redis\n答案:A\n解析:PostgreSQL 是关系型数据库。\n\n2.【名词解释】解释软件工程。\n答案:参考定义与要点…'} /><div className="import-actions">
           <span>固定格式直接识别，无需 AI；只有主动选择 AI 时才发送给模型。</span>
           <button className="secondary" disabled={busy || text.trim().length < 8} onClick={parseText}>直接识别 <ArrowRight size={16} /></button>
@@ -190,9 +200,16 @@ export default function ImportPage({
             })} /></label></div><div className="notice-banner">
               <CheckCircle2 size={18} />
               <span>已识别 {draft.questions.length} 道题目。请核对题型、总题数、选项及答案。主观题参考答案在解析中，自评后记录进度。</span>
-            </div><div className="import-preview">{draft.questions.map((q, i) => <details key={i} open={i === 0}><summary>
+            </div>{recordsSkipped > 0 && <div className="notice-banner warning" role="alert">
+              <AlertCircle size={18} />
+              <span>这份文件里有 {recordsSkipped} 道题的答题记录不是当前账号导出的，或者被手动改动过，导入时只导入题目、不带这些记录。</span>
+            </div>}{summary.questions > 0 && <div className="notice-banner">
+              <History size={18} />
+              <span>文件带有 {summary.questions} 道题的答题记录（{summary.attempts} 次作答），会随题目导入新题库；原题库和它的记录保持不变，统计里同一次作答只算一次。改过题干、选项或答案的题，作答历史保留，掌握进度从头计算。</span>
+            </div>}<div className="import-preview">{draft.questions.map((q, i) => <details key={i} open={i === 0}><summary>
               <span className="tag">{typeLabels[q.type]}</span>
               <strong>{i + 1}. {q.prompt}</strong>
+              {Array.isArray(q.records?.attempts) && <span className="tag">{q.records.attempts.length} 次作答</span>}
               <ChevronRight size={16} />
             </summary><div className="preview-question">{isSubjective(q.type) && <label>主观题类型<select value={q.type} onChange={e => setDraft({
                   ...draft,
@@ -245,7 +262,7 @@ export default function ImportPage({
               </div></section>}
  {editRaw && <Modal title="编辑完整题目数据" onClose={() => setEditRaw(false)}><p>可以修改题型、选项、连线右侧内容及答案。保存入库时会校验所有题目。</p><textarea className="json-editor" spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)} /><div className="modal-actions"><button className="secondary" onClick={() => setEditRaw(false)}>取消</button><button className="primary" onClick={() => {
           try {
-            const parsed = importSchema.parse(JSON.parse(raw));
+            const parsed = bankFileSchema.parse(JSON.parse(raw));
             setDraft(parsed);
             setEditRaw(false);
           } catch (e) {

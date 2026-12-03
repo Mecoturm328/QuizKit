@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { pool, transaction } from './db.mjs';
-import { questionSchema, types, isSubjective } from './questions.mjs';
+import { questionSchema, types, assessment } from './questions.mjs';
 const uuid = z.string().uuid();
 const revision = z.number().int().positive();
 const fail = (message, status = 400) => Object.assign(new Error(message), {
@@ -29,20 +29,6 @@ async function question(c, id, user, lock = false) {
 }
 function checkRevision(q, value) {
   if (q.revision !== value) throw fail('这道题已在其他页面更新，请重新打开后再操作', 409);
-}
-function assessment(q) {
-  return {
-    type: q.type,
-    prompt: q.prompt,
-    promptImages: q.promptImages || [],
-    options: q.options,
-    right: q.right,
-    answer: q.answer,
-    ...(isSubjective(q.type) ? {
-      explanation: q.explanation,
-      referenceImages: q.referenceImages || []
-    } : {})
-  };
 }
 export function registerQuestionManagement(app) {
   app.get('/api/banks/:id/questions', async (req, res) => {

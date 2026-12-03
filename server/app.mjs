@@ -7,9 +7,10 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
 import { pool, transaction } from './db.mjs';
-import { passwordHash, passwordMatches, hashToken, encrypt } from './security.mjs';
+import { passwordHash, passwordMatches, hashToken, encrypt, recordsSealKey } from './security.mjs';
 import { seedForUser } from './seed.mjs';
-import { gradeSubmission, isSubjective, nextProgress, publicQuestion, importSchema, questionImageSchema } from './questions.mjs';
+import { gradeSubmission, isSubjective, nextProgress, publicQuestion, importSchema, bankFileSchema, questionImageSchema } from './questions.mjs';
+import { exportQuestions, ownRecordsOnly, restoreRecords } from './bank-records.mjs';
 import { callAI, validateEndpoint, importPrompt } from './ai.mjs';
 import { extract } from './import.mjs';
 import { registerQuestionManagement } from './question-management.mjs';
@@ -381,6 +382,8 @@ app.get('/api/stats', async (req, res) => {
   const id = req.user.id;
   const [summary, days, weak] = await Promise.all([
   // Totals, plus how many attempts happened today in the study day's timezone.
+  // An answer copied into another bank by exporting and importing it shares
+  // its origin with the original; each origin counts once (the earliest copy).
   pool.query(`
     SELECT count(*)::int total,
            count(*) FILTER (WHERE correct)::int correct,
@@ -388,8 +391,10 @@ app.get('/api/stats', async (req, res) => {
              WHERE (created_at AT TIME ZONE 'Asia/Shanghai')::date
                  = (now() AT TIME ZONE 'Asia/Shanghai')::date
            )::int today
-      FROM attempts
-     WHERE user_id = $1`, [id]),
+      FROM (SELECT DISTINCT ON (coalesce(origin_id, id)) correct, created_at
+              FROM attempts
+             WHERE user_id = $1
+             ORDER BY coalesce(origin_id, id), created_at, id) a`, [id]),
   // One row per day for the last week, including days with no attempts.
   pool.query(`
     SELECT d::date::text AS "day",
@@ -400,9 +405,11 @@ app.get('/api/stats', async (req, res) => {
              (now() AT TIME ZONE 'Asia/Shanghai')::date,
              interval '1 day'
            ) d
-      LEFT JOIN attempts a
+      LEFT JOIN (SELECT DISTINCT ON (coalesce(origin_id, id)) id, correct, created_at
+                   FROM attempts
+                  WHERE user_id = $1
+                  ORDER BY coalesce(origin_id, id), created_at, id) a
         ON (a.created_at AT TIME ZONE 'Asia/Shanghai')::date = d::date
-       AND a.user_id = $1
      GROUP BY d
      ORDER BY d`, [id]),
   // The tags the user currently has the most outstanding wrong answers in.
@@ -499,16 +506,25 @@ app.post('/api/ai/analyze', aiLimit, async (req, res) => {
     })
   }]));
 });
+const IMPORT_JSON_LIMIT = 45 * 1024 * 1024;
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024,
+    // Exported banks carry answer records (drawing answers include images), so
+    // JSON may be larger; extract() holds every other format to 10 MB.
+    fileSize: IMPORT_JSON_LIMIT,
     files: 1
   }
 });
 app.post('/api/import/extract', upload.single('file'), async (req, res) => {
   if (!req.file) throw fail('请选择文件');
-  res.json(await extract(req.file));
+  const out = await extract(req.file);
+  if (out.structured) {
+    const own = ownRecordsOnly(out.structured, req.user.id, recordsSealKey());
+    out.structured = own.bank;
+    out.recordsSkipped = own.skipped;
+  }
+  res.json(out);
 });
 app.post('/api/import/parse', async (req, res) => {
   const {
@@ -556,15 +572,41 @@ app.post('/api/import/ai', aiLimit, async (req, res) => {
   });
 });
 app.post('/api/import/save', async (req, res) => {
-  const data = importSchema.parse(req.body);
+  // Always a new bank: a bank exported with its answer records and imported
+  // again leaves the original bank and its records untouched.
+  const {
+    bank: data,
+    skipped
+  } = ownRecordsOnly(bankFileSchema.parse(req.body), req.user.id, recordsSealKey());
+  const restored = {
+    questions: 0,
+    attempts: 0,
+    changed: 0,
+    skipped
+  };
   const bank = await transaction(async c => {
     const {
       rows: [b]
     } = await c.query('INSERT INTO banks(user_id,name,description) VALUES($1,$2,$3) RETURNING *', [req.user.id, data.name, data.description]);
-    for (const [i, q] of data.questions.entries()) await c.query('INSERT INTO questions(bank_id,position,body) VALUES($1,$2,$3)', [b.id, i, q]);
+    for (const [i, {
+      records,
+      ...q
+    }] of data.questions.entries()) {
+      const {
+        rows: [row]
+      } = await c.query('INSERT INTO questions(bank_id,position,body) VALUES($1,$2,$3) RETURNING id', [b.id, i, q]);
+      if (!records) continue;
+      const r = await restoreRecords(c, req.user.id, row.id, q, records);
+      restored.questions++;
+      restored.attempts += r.attempts;
+      if (r.changed) restored.changed++;
+    }
     return b;
   });
-  res.status(201).json(bank);
+  res.status(201).json({
+    ...bank,
+    restored
+  });
 });
 app.get('/api/banks/:id/export', async (req, res) => {
   const {
@@ -573,11 +615,59 @@ app.get('/api/banks/:id/export', async (req, res) => {
   if (!b) throw fail('题库不存在', 404);
   const {
     rows
-  } = await pool.query('SELECT body FROM questions WHERE bank_id=$1 ORDER BY position', [b.id]);
+  } = await pool.query('SELECT id,body,revision FROM questions WHERE bank_id=$1 ORDER BY position, id', [b.id]);
+  // ?records=0 leaves the user's answers out (for sharing the bank with others).
+  const withRecords = req.query.records !== '0';
+  const progress = new Map(),
+    attempts = new Map();
+  if (withRecords) {
+    // Timestamps leave the database as ISO text with microseconds: a JS Date
+    // would truncate them, and practice resume compares created_at with
+    // practice_reset_at, which can fall in the same millisecond.
+    const ts = column => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+    const [p, a] = await Promise.all([pool.query(`SELECT p.question_id, p.wrong, p.streak, p.bookmarked, p.last_correct,
+            ${ts('p.last_answered_at')} last_answered_at, ${ts('p.practice_reset_at')} practice_reset_at
+       FROM progress p JOIN questions q ON q.id=p.question_id
+      WHERE q.bank_id=$1 AND p.user_id=$2`, [b.id, req.user.id]), pool.query(`SELECT a.id, a.question_id, a.origin_id, a.answer, a.correct, a.result,
+            ${ts('a.created_at')} created_at
+       FROM attempts a JOIN questions q ON q.id=a.question_id
+      WHERE q.bank_id=$1 AND a.user_id=$2 ORDER BY a.created_at, a.id`, [b.id, req.user.id])]);
+    for (const row of p.rows) progress.set(row.question_id, row);
+    for (const row of a.rows) {
+      if (!attempts.has(row.question_id)) attempts.set(row.question_id, []);
+      attempts.get(row.question_id).push(row);
+    }
+  }
+  const options = {
+    progress,
+    attempts,
+    userId: req.user.id,
+    key: withRecords ? recordsSealKey() : null
+  };
+  let out = exportQuestions(rows, options),
+    imagesOmitted = false;
+  // Keep the file importable: drawing-answer photos are the only part that can
+  // push it past the upload limit, so drop them before anything else.
+  if (withRecords && Buffer.byteLength(JSON.stringify(out.questions)) > IMPORT_JSON_LIMIT - 1024 * 1024) {
+    out = exportQuestions(rows, {
+      ...options,
+      images: false
+    });
+    imagesOmitted = true;
+  }
   res.json({
     name: b.name,
     description: b.description,
-    questions: rows.map(r => r.body)
+    questions: out.questions,
+    ...(out.omitted ? {
+      recordsOmitted: out.omitted
+    } : {}),
+    ...(out.trimmed ? {
+      attemptsTrimmed: out.trimmed
+    } : {}),
+    ...(imagesOmitted ? {
+      imagesOmitted
+    } : {})
   });
 });
 app.use('/api', (_req, res) => res.status(404).json({
@@ -593,7 +683,7 @@ app.use((err, _req, res, _next) => {
     error: '该账号已经存在'
   });
   if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({
-    error: '文件不能超过 10 MB'
+    error: '文件不能超过 10 MB（导出的题库 JSON 不超过 45 MB）'
   });
   if (err.type === 'entity.too.large') return res.status(413).json({
     error: '图文内容过大，请压缩图片或拆分题库后保存'

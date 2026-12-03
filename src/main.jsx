@@ -281,9 +281,12 @@ function App() {
                   }} onDelete={() => {
                     setDeleteBank(bank);
                     setBankMenu(null);
-                  }} onExport={async () => {
+                  }} onExport={async withRecords => {
                     try {
-                      download(await api('/banks/' + bank.id + '/export'), bank.name + '.json');
+                      const data = await api('/banks/' + bank.id + '/export' + (withRecords ? '' : '?records=0'));
+                      const left = [data.recordsOmitted && `${data.recordsOmitted} 道题的答题记录格式过旧`, data.attemptsTrimmed && `最早的 ${data.attemptsTrimmed} 次作答超出导入上限`, data.imagesOmitted && '文件过大，作答时上传的图片'].filter(Boolean);
+                      if (left.length) notify(left.join('；') + '，没有放进导出文件', 'error');
+                      download(data, bank.name + (withRecords ? '（含答题记录）' : '') + '.json');
                       setBankMenu(null);
                     } catch (e) {
                       notify(e.message, 'error');

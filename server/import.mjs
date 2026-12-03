@@ -3,7 +3,7 @@ import mammoth from 'mammoth';
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
 import { PDFParse } from 'pdf-parse';
-import { importSchema } from './questions.mjs';
+import { importSchema, bankFileSchema } from './questions.mjs';
 import { parseQuestionText, docxHtmlText } from './text-import.mjs';
 export const extensions = ['.json', '.csv', '.xlsx', '.txt', '.md', '.docx', '.pdf'];
 export function uploadName(name) {
@@ -23,9 +23,13 @@ export async function extract(file) {
   if (!extensions.includes(ext)) throw Object.assign(new Error('支持 PDF、DOCX、XLSX、CSV、TXT、Markdown、JSON；旧版 DOC/XLS 请另存为新版格式'), {
     status: 400
   });
+  // A bank exported from QuizKit may carry the user's answer records.
   if (ext === '.json') return {
-    structured: importSchema.parse(JSON.parse(file.buffer.toString('utf8')))
+    structured: bankFileSchema.parse(JSON.parse(file.buffer.toString('utf8')))
   };
+  if (file.size > 10 * 1024 * 1024) throw Object.assign(new Error('文件不能超过 10 MB（导出的题库 JSON 不超过 45 MB）'), {
+    status: 413
+  });
   if (ext === '.csv' || ext === '.xlsx') {
     let rows;
     if (ext === '.csv') rows = parse(file.buffer.toString('utf8'), {

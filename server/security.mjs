@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
+import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash, createCipheriv, createDecipheriv, createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -38,6 +38,12 @@ export async function loadMasterKey() {
     }
   }
   if (masterKey.length !== 32) throw new Error('加密主密钥损坏');
+}
+// A separate key for sealing exported answer records (bank-records.mjs), derived
+// so the encryption key itself is never used for anything else.
+export function recordsSealKey() {
+  if (!masterKey) throw new Error('加密主密钥尚未加载');
+  return createHmac('sha256', masterKey).update('quizkit-records-seal').digest();
 }
 export function encrypt(value) {
   const iv = randomBytes(12);

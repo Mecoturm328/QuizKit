@@ -1310,6 +1310,12 @@ svg  {
   margin:20px 0
 }
 
+/* 导入预览里「这些答题记录不会导入」之类需要留意的提示。 */
+.notice-banner.warning  {
+  background:var(--red-bg);
+  color:var(--red)
+}
+
 .notice-banner .text-button  {
   margin-left:auto;
   white-space:nowrap

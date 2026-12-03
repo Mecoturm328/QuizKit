@@ -57,7 +57,8 @@ export function BankCard({
       <Toggle value={bank.auto_next} onChange={autoNext} label="答对自动下一题" />
     </div>
     <button onClick={onManage}><SlidersHorizontal size={15} />管理题目</button>
-    <button onClick={onExport}><Download size={15} />导出题库 JSON</button>
+    <button onClick={() => onExport(true)}><Download size={15} />导出题库 JSON（含答题记录）</button>
+    <button onClick={() => onExport(false)}><Download size={15} />导出题库 JSON（仅题目）</button>
     <button className="red-text" onClick={onDelete}><Trash2 size={15} />删除题库</button>
   </div>}
   <button className="bank-title" onClick={start}>{bank.name}<ArrowUpRight size={17} /></button>

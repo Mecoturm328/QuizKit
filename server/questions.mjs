@@ -68,6 +68,76 @@ export const importSchema = z.object({
   description: z.string().max(400).default(''),
   questions: z.array(questionSchema).min(1).max(500)
 });
+// The parts of a question that decide how an answer is graded. Changing any of
+// them makes earlier answers refer to a different question: the attempts stay
+// as history, but mastery starts over (in-place edits and re-imports alike).
+export function assessment(q) {
+  return {
+    type: q.type,
+    prompt: q.prompt,
+    promptImages: q.promptImages || [],
+    options: q.options,
+    right: q.right,
+    answer: q.answer,
+    ...(isSubjective(q.type) ? {
+      explanation: q.explanation,
+      referenceImages: q.referenceImages || []
+    } : {})
+  };
+}
+// A bank exported as JSON may carry the exporting user's answer records on each
+// question (`records`), so that editing the file and importing it as a new bank
+// keeps them. Only the JSON file import and the save step read them; text and AI
+// imports go through importSchema, which drops the field.
+const isoTime = z.string().datetime({
+  offset: true
+}).refine(v => Date.parse(v) <= Date.now() + 86400000, '时间不能晚于现在');
+export const MAX_IMPORTED_ATTEMPTS = 50000,
+  MAX_ATTEMPTS_PER_QUESTION = 5000;
+export const attemptRecordSchema = z.object({
+  origin: z.string().uuid().optional(),
+  answer: z.union([z.string().max(10000), z.array(z.string().max(2000)).max(20), z.record(z.string(), z.string().max(100))]),
+  correct: z.boolean(),
+  result: z.record(z.string(), z.unknown()).refine(r => JSON.stringify(r).length <= 8000000, '单条作答记录过大'),
+  createdAt: isoTime
+});
+// The records as sealed at export; questionRecordsSchema adds the seal.
+export const recordsBodySchema = z.object({
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  revision: z.number().int().positive(),
+  progress: z.object({
+    wrong: z.boolean().default(false),
+    streak: z.number().int().min(0).max(100000).default(0),
+    bookmarked: z.boolean().default(false),
+    lastCorrect: z.boolean().nullable().default(null),
+    lastAnsweredAt: isoTime.nullable().default(null),
+    practiceResetAt: isoTime.nullable().default(null)
+  }).nullable().default(null),
+  attempts: z.array(attemptRecordSchema).max(MAX_ATTEMPTS_PER_QUESTION).default([])
+});
+// seal: HMAC over the account and these records with a server key, so only
+// records this server exported for this account are restored — a shared or
+// hand-edited file brings its questions but none of the records.
+export const questionRecordsSchema = recordsBodySchema.extend({
+  seal: z.string().regex(/^[0-9a-f]{64}$/)
+});
+export const bankFileSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(400).default(''),
+  // Records are checked one question at a time on the server (ownRecordsOnly):
+  // a damaged record costs that question its records, not the whole import.
+  questions: z.array(z.intersection(questionSchema, z.object({
+    records: z.unknown().optional()
+  }))).min(1).max(500)
+});
+// What a draft carries, for the import preview.
+export function recordsSummary(questions) {
+  const withRecords = questions.filter(q => Array.isArray(q.records?.attempts));
+  return {
+    questions: withRecords.length,
+    attempts: withRecords.reduce((n, q) => n + q.records.attempts.length, 0)
+  };
+}
 const normalize = v => String(v ?? '').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
 export function grade(q, value) {
   if (isSubjective(q.type)) throw new Error('主观题需要自评，不能自动判分');

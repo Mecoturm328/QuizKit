@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS attempts (
 );
 -- Use insertion time for new answers waiting behind a practice reset; preserve all existing timestamps.
 ALTER TABLE attempts ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+-- An attempt copied in by importing an exported bank points at the attempt it was
+-- first made as; statistics count each origin once, so the old and new bank
+-- together don't double the totals.
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS origin_id uuid;
 CREATE TABLE IF NOT EXISTS ai_configs (
  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,base_url text NOT NULL,model text NOT NULL,
  encrypted_key text,max_tokens int NOT NULL DEFAULT 2048,temperature real NOT NULL DEFAULT 0.3,updated_at timestamptz NOT NULL DEFAULT now()

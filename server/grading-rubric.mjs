@@ -43,6 +43,18 @@ const outputSchema = z.object({
   missingPoints: z.array(line).max(12),
   suggestions: z.array(line).max(12)
 });
+// An AI grading as stored in an attempt's result (parseGrading's output), for
+// checking one that comes back in an imported bank file.
+export const storedGradingSchema = outputSchema.extend({
+  gradable: z.literal(true),
+  score: z.number().int().min(0).max(100),
+  maxScore: z.literal(100),
+  threshold: z.number().int().min(0).max(100),
+  // Written by ai-grading.mjs next to the model's output; the page names the model.
+  model: z.string().max(200).nullable().optional(),
+  usage: z.record(z.string(), z.unknown()).nullable().optional(),
+  gradedAt: z.string().max(40).optional()
+});
 export function parseGrading(text) {
   let data;
   try {
