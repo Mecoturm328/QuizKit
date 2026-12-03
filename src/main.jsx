@@ -1,6 +1,6 @@
 import { AlertCircle, ArrowDownToLine, BookOpen, Bookmark, CheckCheck, CheckCircle2, ChevronRight, Flame, LayoutGrid, LogOut, Menu, Play, Plus, RotateCcw, Search, Settings, Shuffle, Target, Upload, X } from 'lucide-react';
 import Auth from './Auth';
-import { BankCard, Stat, Weekly } from './HomeDashboard';
+import { BankCard, RenameBank, Stat, Weekly } from './HomeDashboard';
 import Collection from './Collection';
 import ImportPage from './ImportPage';
 import { Logo, Modal, Spinner } from './ui';
@@ -74,6 +74,7 @@ function App() {
     [query, setQuery] = useState(''),
     [bankMenu, setBankMenu] = useState(null),
     [deleteBank, setDeleteBank] = useState(null),
+    [renameBank, setRenameBank] = useState(null),
     [managedBank, setManagedBank] = useState(null),
     [collectionBank, setCollectionBank] = useState(null),
     [editorDirty, setEditorDirty] = useState(false),
@@ -278,6 +279,9 @@ function App() {
  </div><div className="bank-grid">{banks.filter(b => b.name.includes(query)).map(bank => <BankCard key={bank.id} bank={bank} start={() => start(bank)} onWrong={() => openBankWrong(bank)} menu={bankMenu === bank.id} onMenu={() => setBankMenu(bankMenu === bank.id ? null : bank.id)} autoNext={v => autoNext(bank, v)} onManage={() => {
                     setManagedBank(bank);
                     go('manage');
+                  }} onRename={() => {
+                    setRenameBank(bank);
+                    setBankMenu(null);
                   }} onDelete={() => {
                     setDeleteBank(bank);
                     setBankMenu(null);
@@ -325,6 +329,24 @@ function App() {
           navigate(pendingPage);
           setPendingPage(null);
         }}>放弃修改并离开</button></div></Modal>}
+ {renameBank && <RenameBank bank={renameBank} onClose={() => setRenameBank(null)} onSave={async name => {
+      try {
+        const saved = await api('/banks/' + renameBank.id, {
+          method: 'PATCH',
+          body: {
+            name
+          }
+        });
+        setBanks(bs => bs.map(b => b.id === saved.id ? {
+          ...b,
+          name: saved.name
+        } : b));
+        setRenameBank(null);
+        notify('题库已重命名');
+      } catch (e) {
+        notify(e.message, 'error');
+      }
+    }} />}
  {deleteBank && <Modal title="删除这个题库？" onClose={() => setDeleteBank(null)}><p>「{deleteBank.name}」中的题目、练习记录和错题记录将一并删除。此操作无法撤销。</p><div className="modal-actions"><button className="secondary" onClick={() => setDeleteBank(null)}>取消</button><button className="danger" onClick={async () => {
           try {
             await api('/banks/' + deleteBank.id, {

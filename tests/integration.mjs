@@ -49,6 +49,32 @@ test('真实 PostgreSQL 的隔离、导入、判分、重试与错题生命周�
     assert.equal((await b('/banks/' + bank.id, {
       autoNext: true
     }, 'PATCH')).status, 404);
+    // 重命名：只改名字，不动「答对自动下一题」；别人改不了；空名、超长、未知字段都拒绝
+    assert.equal((await b('/banks/' + bank.id, {
+      name: '别人的名字'
+    }, 'PATCH')).status, 404);
+    const renamed = await a('/banks/' + bank.id, {
+      name: '  计算机基础（修订）  '
+    }, 'PATCH');
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.data.name, '计算机基础（修订）');
+    assert.equal(renamed.data.auto_next, bank.auto_next);
+    for (const body of [{
+      name: '   '
+    }, {
+      name: 'x'.repeat(101)
+    }, {}, {
+      name: '新名字',
+      description: 'x'
+    }]) assert.equal((await a('/banks/' + bank.id, body, 'PATCH')).status, 400, JSON.stringify(body));
+    assert.equal((await a('/banks/' + bank.id, {
+      autoNext: !bank.auto_next
+    }, 'PATCH')).data.name, '计算机基础（修订）', '切换自动下一题不改名字');
+    assert.equal((await a('/banks/' + bank.id, {
+      autoNext: bank.auto_next,
+      name: '计算机基础'
+    }, 'PATCH')).data.name, '计算机基础');
+    assert.equal((await a('/banks/' + bank.id + '/export')).data.name, '计算机基础');
     assert.equal((await b('/answers', {
       questionId: questions[0].id,
       attemptId: crypto.randomUUID(),

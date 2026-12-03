@@ -2,11 +2,40 @@
 
 适用于电脑和手机的自托管刷题网站，React + Node.js + PostgreSQL，采用磨砂玻璃、柔和光影、圆角和薄荷绿的 Liquid Glass 视觉风格。
 
+## 目录
+
+1. [项目目录](#项目目录)
+2. [三种分发包](#三种分发包)
+3. [Docker 部署](#docker-部署)
+4. [统一部署脚本 deploy.py](#统一部署脚本-deploypy)
+5. [数据持久化、更新与备份](#数据持久化更新与备份)
+6. [功能](#功能)
+7. [题目管理](#题目管理)
+8. [手机刷题布局](#手机刷题布局)
+9. [随机测验与选项乱序](#随机测验与选项乱序)
+10. [文档导入](#文档导入)
+11. [AI 配置](#ai-配置)
+12. [本地开发](#本地开发)
+13. [项目结构](#项目结构)
+14. [已验证范围](#已验证范围)
+15. [本地地址与端口排查](#本地地址与端口排查)
+16. [主观题与无需 AI 的固定格式导入](#主观题与无需-ai-的固定格式导入)
+17. [字号](#字号)
+18. [安装到手机或电脑](#安装到手机或电脑)
+19. [AI 答疑](#ai-答疑)
+20. [代码题与代码高亮](#代码题与代码高亮)
+21. [背题模式与按题型查看进度](#背题模式与按题型查看进度)
+22. [题库错题入口与练习设置](#题库错题入口与练习设置)
+23. [按题型重新作答与便捷操作](#按题型重新作答与便捷操作)
+24. [2026-11-07 主观题 AI 评分验证](#2026-11-07-主观题-ai-评分验证)
+25. [从 Windows Docker 迁移到 AWS](#从-windows-docker-迁移到-aws)
+26. [2026-11-08：HTTP 访问修复与 Word 图文题干](#2026-11-08http-访问修复与-word-图文题干)
+
 ## 项目目录
 
 程序位于 `刷题/QuizKit/`。以下部署、开发和测试命令均在 `QuizKit` 目录内执行；从外层目录进入时先运行 `cd QuizKit`。
 
-源码、测试、导入模板和部署文件均保留。本地已有数据库及 AI 加密主密钥位于隐藏目录 `.data/`，请勿删除。覆盖更新包包含已构建的 `dist/`，不包含 `node_modules/`、本地数据和密钥。本地开发先执行 `pnpm install`；修改源码后执行 `pnpm build`。Docker 部署会自动安装依赖并构建，无需在宿主机安装。已有系统更新请优先阅读 `更新说明.txt`。`python3 deploy/deploy.py`（在 `QuizKit` 目录内；在上一级目录则是 `python3 QuizKit/deploy/deploy.py`）从 git 仓库取新版本并就地更新，保留原配置与持久卷；服务器需要 Python 3.6+ 和 git。所有部署和运维脚本（统一部署脚本 `deploy.py` 及其配置 `deploy.config.json`、`start.sh`/`start.ps1`、`enable-https.sh` 和 HTTPS 配置）都在项目的 `deploy/` 目录里；`compose.yaml`、`Dockerfile` 和 `.env` 仍在项目根目录。
+源码、测试、导入模板和部署文件均保留。本地已有数据库及 AI 加密主密钥位于隐藏目录 `.data/`，请勿删除。覆盖更新包包含已构建的 `dist/`，不包含 `node_modules/`、本地数据和密钥。本地开发先执行 `pnpm install`；修改源码后执行 `pnpm build`。Docker 部署会自动安装依赖并构建，无需在宿主机安装。已有系统更新请优先阅读 `更新说明.txt`。服务器上的初次部署和更新用统一部署脚本 `deploy/deploy.py`，用法见[统一部署脚本 deploy.py](#统一部署脚本-deploypy)。所有部署和运维脚本（统一部署脚本 `deploy.py` 及其配置 `deploy.config.json`、`start.sh`/`start.ps1`、`enable-https.sh` 和 HTTPS 配置）都在项目的 `deploy/` 目录里；`compose.yaml`、`Dockerfile` 和 `.env` 仍在项目根目录。
 
 若迁移已经部署的 Docker 项目目录，请沿用原 Compose 项目名（通过 `COMPOSE_PROJECT_NAME` 或 `docker compose -p 原项目名`），以继续使用原有持久卷。
 
@@ -113,6 +142,283 @@ Ctrl+C 或 SSH 断线打断脚本时会自动撤销；万一上次运行被强�
 
 **AI 的 API Key、模型、地址、token 上限和 temperature 全部在网站「偏好设置 → AI 服务」配置，无需放进 `.env`。** `.env` 只包含基础设施参数。
 
+## 统一部署脚本 deploy.py
+
+`deploy/deploy.py` 用来在服务器上**初次部署**和**更新** QuizKit：从 git 仓库取代码，再用 Docker Compose 构建和启动。有部署就就地更新，没有就初次部署，由脚本自己判断。
+
+- **只依赖 Python 标准库**，Python 3.6 及以上都能运行；服务器另外需要 git、Docker Engine 和 Compose v2。
+- **这是统一部署脚本，本身不认识 QuizKit**：仓库、要检查和备份什么、重建哪些服务、初次部署执行什么，全写在 `deploy.config.json` 里。它和其他项目共用同一份脚本，换一份配置就能部署别的项目。
+- **不要求原部署里已经有这个脚本**，旧版本的部署也能直接切过来（见下文「从旧版本升级」）。之前的版本叫 `update.py` / `update.config.json`，新脚本仍能读，成功后自动删掉旧文件。
+
+| 文件 | 作用 |
+|---|---|
+| `deploy/deploy.py` | 部署 / 更新脚本 |
+| `deploy/deploy.config.json` | QuizKit 的部署配置。仓库里是**空白模板**，不含仓库地址和令牌 |
+| `deploy/start.sh` | 初次部署时由脚本调用：生成随机数据库密码写入 `.env`，再构建并启动 |
+
+最常用的三条命令（在项目所在的目录下，比如 `~`）：
+
+```bash
+python3 deploy.py                     # 初次部署：deploy.py 和 deploy.config.json 放在 ~ 下
+python3 QuizKit/deploy/deploy.py      # 以后每次更新
+python3 QuizKit/deploy/deploy.py --status   # 查看上次运行停在哪一步
+```
+
+在 `QuizKit` 目录里面运行时写成 `python3 deploy/deploy.py`，效果相同。
+
+### 初次部署
+
+1. **准备服务器**：安装 Docker Engine 和 Compose v2、git、Python 3，确认服务器能访问代码仓库（私有仓库推荐 SSH 部署密钥，见下文「仓库与访问方式」）。
+2. **把两个文件放到项目所在的目录**，也就是项目目录的上一级，比如 `~`（项目会建在 `~/QuizKit`）。仓库是私有的，取文件的办法见「从旧版本升级」里的 `scp` 和 API 下载。
+
+   ```text
+   ~
+   ├── deploy.py
+   └── deploy.config.json
+   ```
+
+3. **运行**：
+
+   ```bash
+   cd ~ && python3 deploy.py
+   ```
+
+脚本会依次：
+
+1. **配置仓库**：配置里还没有仓库地址时，直接打开仓库配置页，填好仓库地址、分支和访问方式后保存（配置文件权限 600）。不需要先手动编辑 JSON。
+2. **拉取代码**：克隆到 `~/QuizKit/`，并把脚本和配置写进 `QuizKit/deploy/`。
+3. **构建并启动**：执行 `sh ./deploy/start.sh`，它生成随机数据库密码写入 `QuizKit/.env`，再构建并启动。QuizKit 刻意不让你先核对 `.env`：从 `.env.example` 复制会带上占位密码，而 `start.sh` 不会拒绝它。
+4. **清理**：部署成功后删掉 `~` 下的 `deploy.py` 和 `deploy.config.json`，外面不再留副本（配置里可能有令牌，少一份副本就少一处泄露），并告诉你以后怎么运行。
+
+完成后的目录：
+
+```text
+~
+└── QuizKit
+    ├── .env                         ← 数据库密码，权限 600
+    ├── deploy/deploy.py
+    ├── deploy/deploy.config.json    ← 含仓库地址和令牌，权限 600
+    └── ...
+```
+
+初次部署中途失败（比如 `deploy/start.sh` 出错）时，外面的两个文件保留。排除问题后再运行一次同一个 `python3 deploy.py`，会用已拉下的文件接着部署，不重新拉代码。脚本靠项目里的标记文件 `QuizKit/deploy/.first-deploy-pending` 认出「初次部署还没做完」，标记在初次部署完成、或之后任何一次更新成功时自动删除，所以中途换成 `sudo` 运行也能接着部署。服务都停着的**已有**部署不会被当成初次部署：脚本会停下来提示怎么启动服务。
+
+### 日常更新
+
+```bash
+python3 QuizKit/deploy/deploy.py
+```
+
+每次运行先显示正在使用的配置并问一次是否要改（见下文「仓库与访问方式」），回车就按原配置更新。每次更新做的事：
+
+1. 从仓库克隆新版本到临时目录；这一步失败完全不碰现有部署。
+2. 确认原 web、db 服务正在运行。
+3. 备份数据库（`pg_dump`）、AI 加密主密钥（`master.key`）和 `compose.yaml`、`.env`（以及存在时的 `compose.override.*`）到 `backups/update-*`。`deploy.config.json` 不在备份里。
+4. 把项目复制成同级目录的 `QuizKit.old`（不含 `backups/`、`node_modules/`、`.git/`、本地数据目录 `.data/`、`.qa-data/` 和各处的部署配置 `deploy.config.json` / `update.config.json`）。
+5. 合并覆盖新版本：只覆盖、不删除；`.env`、`backups/`、本地数据目录和 `deploy/deploy.config.json` 不会被动。
+6. 把新脚本和你的配置写进 `deploy/`（配置只保留你的仓库设置，其余跟随新版本）。这一步在构建之前，所以构建或启动失败、回滚后，新的 `deploy/deploy.config.json` 也会留下。
+7. 只构建并重建 web，数据库容器保持原实例，等待健康检查通过。
+8. 成功后删掉旧副本（项目外、项目根目录和 `deploy/` 里的 `update.py` / `update.config.json`）和已经不用的旧脚本（见「从旧版本升级」）。
+
+备份没通过校验就不会动文件；切换后启动失败会把文件和镜像一起回滚，数据库不受影响。构建新版本时原网站继续运行，只在切换 web 容器的那几秒中断。`QuizKit.old` 始终保留，再次更新时旧的那份改名为 `QuizKit.old.时间戳`，脚本不会替你删除——每份都是整个项目程序文件的副本，注意磁盘空间。备份里有数据库和加密密钥，请妥善保管，不要公开分享。
+
+### 命令参数
+
+| 命令 | 作用 |
+|---|---|
+| `python3 QuizKit/deploy/deploy.py` | 初次部署或更新，由脚本自动判断。初次部署前项目还不存在，在 `~` 下运行 `python3 deploy.py`，`--dry-run`、`--configure`、`--status`、`-y` 照样加在后面（`--project` 只用于已有部署） |
+| `--dry-run` | 只显示会执行哪些步骤，不做任何改动。仓库还没设置时直接拒绝（它不会写配置），先 `--configure` |
+| `--status` | 报告上次运行的结果。更新被中断时用它确认停在哪一步 |
+| `--configure` | 只重新设置仓库地址、分支和访问方式，不更新 |
+| `-y`、`--yes` | 不询问是否修改配置，直接按现有配置更新 |
+| `--project 名称` | 原部署是用 `docker compose -p 名称` 启动的时候使用，比如 AWS 上的 `--project quizkitaws` |
+| `--config 路径` | 使用指定的配置文件，默认是脚本同目录的 `deploy.config.json` |
+
+没有终端可问时（cron、provisioning 脚本、管道）**从不询问**：配置好了就直接更新；还没配置就报错并告诉你运行 `--configure`，不会卡在提问上。
+
+正式更新前想先确认一遍不会动任何东西：
+
+```bash
+python3 QuizKit/deploy/deploy.py --dry-run --project quizkitaws
+python3 QuizKit/deploy/deploy.py --project quizkitaws
+```
+
+原来没用 `-p` 指定项目名就去掉 `--project`。
+
+### 仓库与访问方式
+
+配置里还没有仓库地址时，脚本直接打开**仓库配置页**：用 ↑↓ 选中「仓库地址」「分支」，回车编辑；仓库地址是 `http(s)://` 时才多出「访问令牌」一项，需要自己选中它输入。选「保存」后接着执行这次部署或更新。界面画在终端里当前位置的下方，风格参照 Claude Code：圆角框、`❯` 选择指针、底部一行按键提示；令牌输入时显示成 `•`。
+
+**之后每次运行，都会先显示正在使用的配置并询问一次**：
+
+```text
+╭──────────────────────────────────────────────╮
+│ ✻ QuizKit 更新                                │
+│                                              │
+│ 仓库   git@github.com:Mecoturm328/QuizKit.git │
+│ 分支   master                                 │
+│ 访问   SSH 部署密钥                           │
+│ 部署   /home/ubuntu/QuizKit                   │
+╰──────────────────────────────────────────────╯
+ 是否需要修改仓库配置、账号等？
+ ❯ 1. 不用，按以上配置更新
+   2. 修改仓库与访问方式
+   3. 退出
+```
+
+回车就按原配置更新；选 2 进入配置页，保存后回到这一页再确认一次；Esc 或选 3 直接退出，不做任何事。按键：↑↓ 或 Tab 选择、数字键直接选、Enter 确认、Esc 返回；输入框里 ←→ 移动、Home/End、Ctrl+U 删除光标左边的内容。
+
+- **Windows** 没有这套终端界面，会退回逐行提问，问题和选项相同（输入序号，回车默认 1）。在 Linux/macOS 上终端显示不正常时，可以用 `TERM=dumb python3 QuizKit/deploy/deploy.py` 同样退回逐行提问。
+- 之前是用 `sudo` 运行的（配置文件因此属于 root、权限 600），以后每次都照样加 `sudo`，否则读不了配置——脚本会直接这样提示。
+
+**SSH 部署密钥（推荐，服务器上不留任何令牌）**。在服务器上生成一把只读部署密钥，把公钥加到仓库的 Deploy keys：
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/quizkit_deploy -N ''
+cat ~/.ssh/quizkit_deploy.pub        # 贴到仓库设置的 Deploy keys，只给读权限
+cat >> ~/.ssh/config <<'CONF'
+Host github.com
+  IdentityFile ~/.ssh/quizkit_deploy
+  IdentitiesOnly yes
+CONF
+ssh -T git@github.com                # 确认能连上
+```
+
+仓库地址填 `git@github.com:Mecoturm328/QuizKit.git`。这条路径配置里不保存任何密钥。
+
+**或者用访问令牌**。地址填 `https://github.com/Mecoturm328/QuizKit.git`，再在配置页选「访问令牌」输入（显示成 `•`；Windows 的逐行提问模式会接着问令牌，输入时不回显）。令牌单独存在 `source.token` 里而不是拼进地址。令牌会在克隆的那一刻才注入地址，并且登记为要遮掉的值：它既不会出现在脚本输出里，也不会出现在 git 自己回显地址的报错里。
+
+内网 Gitea 等要求「用户名 + 令牌」的服务器，在 `deploy.config.json` 的 `source` 里手动加上 `"username": "用户名"`（脚本不会问用户名），脚本按用户名加令牌认证；不写时按「令牌 + x-oauth-basic」认证，GitHub 用令牌就行。
+
+代价有两条，配置页底部和逐行提问时都会写明：令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），而且会短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 部署密钥没有这两个问题。
+
+**令牌填错了**：运行 `python3 QuizKit/deploy/deploy.py`，在启动时那一问选「修改仓库与访问方式」（或直接 `--configure`），在配置页选「访问令牌」→「输入新令牌」，输入后选「保存」。拉取失败时脚本会附上 git 的原始报错，提醒先核对分支名和凭据，再用 `--configure` 重新设置；不会卡在密码输入上。
+
+- 想改用 SSH 部署密钥：把「仓库地址」改成 `git@主机:组织/仓库.git`。保存时令牌自动去掉，SSH 地址下也不再显示令牌一项。
+- 仍用 HTTPS，但仓库改成公开的或交给凭据助手：在配置页选「访问令牌」→「清除已保存的令牌」。逐行提问模式（Windows）里则是在令牌那一问输入一个 `-`；留空只会保留旧令牌。
+- 把地址改到另一台主机、或改成 SSH 地址时，保存时原来的用户名和令牌一起丢掉（它们是那台主机发的）。换了主机且原来存过令牌时，配置页会提示一句；需要重新选「访问令牌」输入，用户名要在 `deploy.config.json` 里重新补上。同一台主机上换 HTTPS 仓库则保留令牌和用户名。
+
+也可以直接编辑 `QuizKit/deploy/deploy.config.json` 的 `source`，它就是一份普通 JSON，权限 600。更新时只有 `source` 这一节保留你的，其余设置跟随新版本。
+
+### 脚本绝不会做的事
+
+脚本本身不会做下面这些事。其中「重建哪些服务」「初次部署执行什么」来自配置，所以第二条靠 QuizKit 的配置保证（只重建 web，并检查 db 容器没有变）：
+
+- 执行 SQL，或者对数据库做 `pg_dump` / `pg_restore -l` 以外的任何操作。
+- 停止、重建或删除数据库服务；删除数据卷；执行 `docker compose down`。
+- 用仓库里的文件覆盖 `.env`、`backups/` 或本地数据目录。
+- 删除旧版本快照（`QuizKit.old*`）。
+- 在备份缺失、为空或大小不对时继续更新。
+
+### 配置说明（deploy.config.json）
+
+| 字段 | 说明 |
+|---|---|
+| `source.url` / `branch` | 仓库地址和分支。`subdirectory`：项目在仓库的子目录里时填写，QuizKit 留空 |
+| `source.username` / `token` | HTTPS 时使用的访问令牌（及其用户名）。更新时这一节保留服务器上的，其余设置跟随新版本 |
+| `target.directory` | 初次部署时在脚本所在目录下建的项目目录名，这里是 `QuizKit` |
+| `target.toolsDirectory` | 部署后脚本和配置放在项目的哪个子目录，这里是 `deploy` |
+| `firstDeploy.command` | 初次部署时执行的启动命令，这里是 `sh ./deploy/start.sh` |
+| `protect` | 合并覆盖时不动的文件（各种位置的部署配置）；`.env`、`backups/` 和本地数据目录总是不动 |
+| `require` | 更新前必须存在的文件（`compose.yaml`、`.env`）和必须在运行的服务（web、db），以及缺文件时的提示 |
+| `backup` | 更新前要备份的文件、要从容器里取出的文件（AI 加密主密钥，必须正好 32 字节）和要 `pg_dump` 的数据库 |
+| `update.build` / `recreate` | 需要构建和重建的服务，这里只有 web |
+| `verify` | 更新后的检查：哪些容器必须保持不变（db），等哪个服务的健康检查（web，最多 180 秒） |
+| `relocate` | 旧版本放在项目根目录、现在移到 `deploy/` 的文件（`files`），以及要从服务器上清掉的旧文件（`obsolete`） |
+| `messages` | 运行时显示的提示语 |
+
+每次运行的进度记录保存在项目目录之外：`~/.local/state/compose-update/`（设置了 `XDG_STATE_HOME` 时在它下面）。所以更新被中断也能用 `--status` 看到停在哪一步。
+
+### 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| 「取不到仓库通常是分支名写错，或者凭据不对」 | 先核对分支名；令牌无效或没有仓库读权限时，按上文「令牌填错了」重新设置，Gitea 还要确认配置里有 `username` |
+| 「……已有项目文件，但没有任何服务在运行」 | 已经部署过、但服务都停着，或者原来用 `-p` 指定了项目名、这次没加 `--project`。脚本不会把它当成初次部署去执行 `start.sh`——项目名不对时那样会建出一套新的空数据库。服务确实停了：在 `QuizKit` 目录运行 `docker compose up -d`；原来用 `-p 名称` 部署的必须写 `docker compose -p 名称 up -d`（不加 `-p` 同样会建出空数据库）。服务其实在运行、只是这次没加 `--project`：加上 `--project 名称` 再运行脚本 |
+| 「初次部署还没做完，但无法确认服务状态」 | 连不上 Docker。确认 Docker 在运行、当前用户有权限（之前用 `sudo` 运行的这次也用 `sudo`），再重新运行，会接着初次部署 |
+| 「当前 Compose 项目里没有唯一正在运行的 web 服务」 | 不要在原部署目录以外的地方运行。原来用 `-p` 指定过项目名的，加上 `--project` |
+| 「未找到原 .env」 | 不要重新生成 `.env`，否则数据库密码对不上；从备份 `backups/update-*` 或 `QuizKit.old` 里找回原来那份 |
+| 已经部署过，启动时的摘要却显示要执行初次部署 | 脚本以项目里有没有 `compose.yaml` 判断是否已部署。选「退出」（加了 `-y` 时没有这一页，会直接开始初次部署，所以不确定时先别加 `-y`）。项目目录由 `deploy.py` 所在的位置决定，和当前目录无关：确认运行的是原部署里的 `QuizKit/deploy/deploy.py`（或与 `QuizKit` 同级的 `deploy.py`），手动合并更新包时合并进了原目录，而不是另建了一个 |
+| 「另一个更新进程正在运行」 | 等它结束。确认进程已经不存在后，删除提示中的锁文件 |
+| 「无法备份原 AI 加密主密钥」 | web 容器里取不到 `/app/data/master.key`，程序没有更新。确认 web 在运行、`app_data` 卷还在 |
+
+### 从旧版本升级
+
+**脚本和配置放在哪**
+
+- 旧副本只在更新或初次部署**成功**之后才删；失败、回滚和 `--dry-run` 都不删。`deploy/` 里新的配置在构建前就已写好，构建或启动失败、回滚后它也会留下（脚本会随快照还原成旧版）；初次部署中途失败时，`deploy/` 里的脚本和配置都会留下。
+- V4.3 及以前，脚本和配置放在项目根目录（`QuizKit/update.py`），外面通常还留着一份（`~/update.py`）；V4.4 放在 `QuizKit/deploy/update.py`。新脚本第一次运行时（构建前）会把配置写成 `deploy/deploy.config.json`，成功后删掉 `deploy/`、项目根目录和外面的 `update.py` / `update.config.json`；根目录里旧的 `start.sh`、`start.ps1`、`enable-https.sh`、`compose.https.yaml`、`Caddyfile` 和更早的 `update.sh`、`update.ps1` 也一并清掉（`deploy/` 里有新的才删；这些被删的脚本都还在 `QuizKit.old` 快照里。配置文件带令牌，刻意不进快照，它的仓库地址、用户名和令牌已经写进 `deploy/deploy.config.json`）。`deploy/` 里只有仓库自带的空白配置时，脚本会沿用旧配置里的仓库地址、用户名和令牌，不用重新填。
+- `.env` 还引用着根目录的 `compose.https.yaml`（V4.3 时启用过 HTTPS）时，根目录这几个文件先不删，免得 Caddy 找不到配置；运行一次 `sh deploy/enable-https.sh`（它会把引用改成 `deploy/compose.https.yaml`），下次更新就会清掉。
+- 项目外面如果放着**别的部署**的脚本和配置（配置里的 `target.directory` 不是这个项目），不会动它们。
+
+**已经有 update.py 的部署**（V4.3、V4.4）：
+
+```bash
+python3 update.py                       # V4.3：在 ~ 下运行旧脚本，把新版本拉下来（会多出 QuizKit/deploy/deploy.py）
+python3 QuizKit/deploy/update.py        # V4.4：同理，用 deploy/ 里的旧脚本拉新版本
+python3 QuizKit/deploy/deploy.py --yes  # 然后：新脚本沿用旧配置，再更新一次，并把旧副本收拾干净
+```
+
+前两行按你服务器上是哪个版本二选一。第二步也可以留到下次更新时再做，效果一样。也可以跳过第一步：直接把新的 `deploy.py` 放到旧脚本旁边运行，它会读同目录的旧配置。之前用 `sudo` 运行的，每一步都照样加 `sudo`。
+
+手动合并过覆盖更新包的部署，`deploy/` 里只有 `deploy.py` 没有配置：运行 `python3 QuizKit/deploy/deploy.py` 时会沿用 `deploy/`、项目根目录或上一级的旧配置，运行时同样写成 `deploy/deploy.config.json`，成功后删掉旧配置。
+
+**原部署里还没有这个脚本**（更早的版本用 `update.sh` / `update.ps1`）：把 `deploy.py` 和 `deploy.config.json` 两个文件放进项目所在的目录（`~`，与 `QuizKit` 同级）运行一次即可，之后它们就在 `QuizKit/deploy/` 里了，旧的 `update.sh` / `update.ps1` 会在更新成功后删掉。
+
+**仓库是私有的，所以不能用 `raw.githubusercontent.com` 直接下载这两个文件**（私有仓库会返回 404）。三种办法，按省事程度排：
+
+从本机传过去，服务器上不留任何令牌：
+
+```bash
+scp deploy/deploy.py deploy/deploy.config.json 服务器:~/
+```
+
+或者从发布包或迁移包里取出 `deploy/` 下的这两个文件（覆盖更新包只带 `deploy.py`，不带空白配置，免得手动合并时盖掉你填好的那份）。
+
+或者用带令牌的 API 下载（GitHub 私有仓库必须走 API，不能用 raw 域名）：
+
+```bash
+TOKEN=你的访问令牌
+for f in deploy.py deploy.config.json; do
+  curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
+    "https://api.github.com/repos/Mecoturm328/QuizKit/contents/deploy/$f?ref=master" -o "$f"
+done
+```
+
+内网 Gitea 的对应写法：
+
+```bash
+for f in deploy.py deploy.config.json; do
+  curl -fsSL -H "Authorization: token $TOKEN" \
+    "https://你的gitea/api/v1/repos/组织/仓库/raw/deploy/$f?ref=master" -o "$f"
+done
+```
+
+## 数据持久化、更新与备份
+
+- `postgres_data`：账号、题库、题目、答题记录、错题、AI 加密配置。挂载到 `/var/lib/postgresql`，PostgreSQL 18 默认数据目录为 `/var/lib/postgresql/18/docker`，遵循[官方镜像说明](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)。
+- `app_data`：AI 加密主密钥。
+- 删除题库会级联删除该题库的练习记录；页面有二次确认。
+- `docker compose down` 不删除持久卷；**不要运行 `down -v`，除非确定删除全部数据。**
+
+应用代码更新后运行 `docker compose up -d --build`，持久卷中的数据不会因重建应用容器丢失。数据库跨主版本升级需要单独迁移：如果之前已用 PostgreSQL 17 创建数据，请先从仍在运行的 17 容器导出备份，再恢复到使用全新数据卷的 PostgreSQL 18；不能直接用 18 读取 17 的数据目录。确认迁移成功前保留原卷，不要执行 `down -v`。首次部署无需迁移。备份示例：
+
+```sh
+mkdir -p backups
+docker compose exec -T db pg_dump -U clarity -d clarity -Fc > backups/clarity.dump
+docker compose cp web:/app/data/master.key backups/master.key
+```
+
+请同时安全保管数据库备份与主密钥，丢失主密钥将无法解密原 AI Key。恢复到已启动的空部署时：
+
+```sh
+docker compose exec -T db pg_restore -U clarity -d clarity --clean --if-exists < backups/clarity.dump
+docker compose cp backups/master.key web:/app/data/master.key
+docker compose restart web
+```
+
+恢复是覆盖操作，应先确认备份和目标。拷贝后确保密钥由容器内 node 用户可读、权限为 600。
+
 ## 功能
 
 - 单选、多选、判断、填空、排序、连线六种客观题服务端判分；名词解释、简答、画图三种主观题支持 AI 评分，也可自评。
@@ -213,202 +519,6 @@ type,prompt,options,right,answer,explanation,tag,difficulty,referenceImages
 HTTPS 仍验证服务端证书；不会自动跟随重定向。无鉴权服务不发送 Authorization 头。已有密钥时留空会保留原密钥；改为无鉴权服务时，先「清除 AI 配置与密钥」再保存无密钥配置。地址解析及请求均在 QuizKit 服务端进行，以部署服务器的网络和 DNS 为准。
 
 AI 整理时会向配置的服务商发送提取后的文档文字；AI 评分和解析时发送该题、参考答案/参考图、本次作答文字及作答图。AI 输出仅用于辅助学习。token 不足导致截断会明确报错，不会保存不完整结果。调用费用由服务商收取。
-
-## 用 deploy.py 部署和更新
-
-`deploy/deploy.py` 从 git 仓库取新版本并就地更新，没有部署时就初次部署。它只依赖自己和 `deploy.config.json`，**不要求原部署里已经有这个脚本**，所以旧版本的部署也能直接切过来。服务器需要 Python 3.6+ 和 git。
-
-这是统一部署脚本：脚本本身不认识 QuizKit，项目相关的内容（仓库、要检查和备份什么、重建哪些服务、初次部署执行什么）全在 `deploy.config.json` 里。之前的版本叫 `update.py` / `update.config.json`，新脚本仍能读旧配置，成功后删掉旧文件。
-
-部署好之后，脚本和配置都在项目的 `deploy/` 目录里，以后一律这样运行（在项目所在的目录下，比如 `~`）：
-
-```bash
-python3 QuizKit/deploy/deploy.py
-```
-
-### 脚本和配置放在哪
-
-- **初次部署**：把 `deploy.py` 和 `deploy.config.json` 放在**项目所在的目录**（比如 `~`，项目会建在 `~/QuizKit`），运行 `python3 deploy.py`。部署成功后，这两个文件会被**移进** `QuizKit/deploy/`，外面不再留副本（配置里可能有令牌，少一份副本就少一处泄露）。初次部署中途失败（比如 `deploy/start.sh` 出错）时，外面的两个文件保留；排除问题后再运行一次同一个 `deploy.py`，会用已拉下的文件接着部署，不重新拉代码（中途换成 `sudo` 运行也能认出来：项目的 `deploy/` 里留着一个 `.first-deploy-pending` 标记，部署完成后自动删掉）。服务都停着的**已有**部署不会被当成初次部署：脚本会停下来提示怎么启动服务。
-- **从旧布局升级**：V4.3 及以前，脚本和配置放在项目根目录（`QuizKit/update.py`），外面通常还留着一份（`~/update.py`）；V4.4 放在 `QuizKit/deploy/update.py`。新脚本第一次运行成功后，会把配置写成 `deploy/deploy.config.json`，并删掉 `deploy/`、项目根目录和外面的 `update.py` / `update.config.json`；根目录里旧的 `start.sh`、`start.ps1`、`enable-https.sh`、`compose.https.yaml`、`Caddyfile` 和更早的 `update.sh`、`update.ps1` 也一并清掉（`deploy/` 里有新的才删；这些被删的脚本都还在 `QuizKit.old` 快照里。配置文件带令牌，刻意不进快照，它的仓库地址、用户名和令牌已经写进 `deploy/deploy.config.json`）。`deploy/` 里只有仓库自带的空白配置时，脚本会沿用旧配置里的仓库地址、用户名和令牌，不用重新填。
-- `.env` 还引用着根目录的 `compose.https.yaml`（V4.3 时启用过 HTTPS）时，根目录这几个文件先不删，免得 Caddy 找不到配置；运行一次 `sh deploy/enable-https.sh`（它会把引用改成 `deploy/compose.https.yaml`），下次更新就会清掉。
-- 项目外面如果放着**别的部署**的脚本和配置（配置里的 `target.directory` 不是这个项目），不会动它们。
-- 只有更新或初次部署**成功**之后才搬和删；失败、回滚和 `--dry-run` 都不动这些文件。
-
-服务器上现在的样子升级到这一版：
-
-```bash
-python3 update.py                       # V4.3：在 ~ 下运行旧脚本，把新版本拉下来（会多出 QuizKit/deploy/deploy.py）
-python3 QuizKit/deploy/update.py        # V4.4：同理，用 deploy/ 里的旧脚本拉新版本
-python3 QuizKit/deploy/deploy.py --yes  # 然后：新脚本沿用旧配置，再更新一次，并把旧副本收拾干净
-```
-
-前两行按你服务器上是哪个版本二选一。第二步也可以留到下次更新时再做，效果一样。也可以跳过第一步：直接把新的 `deploy.py` 放到旧脚本旁边运行，它会读同目录的旧配置。之前是用 `sudo` 运行的（配置文件因此属于 root、权限 600），每一步都照样加 `sudo`，否则读不了旧配置——脚本会直接这样提示。
-
-手动合并过覆盖更新包的部署，`deploy/` 里只有 `deploy.py` 没有配置：运行 `python3 QuizKit/deploy/deploy.py` 时会沿用 `deploy/`、项目根目录或上一级的旧配置，成功后同样写成 `deploy/deploy.config.json`。
-
-### 原部署里还没有这个脚本时怎么升级
-
-更早的版本用的是 `update.sh` / `update.ps1`，目录里没有部署脚本。把 `deploy.py` 和 `deploy.config.json` 两个文件放进项目所在的目录（`~`，与 `QuizKit` 同级）运行一次即可，之后它们就在 `QuizKit/deploy/` 里了。
-
-**仓库是私有的，所以不能用 `raw.githubusercontent.com` 直接下载**（私有仓库会返回 404）。三种办法，按省事程度排：
-
-从本机传过去，服务器上不留任何令牌：
-
-```bash
-scp deploy/deploy.py deploy/deploy.config.json 服务器:~/
-```
-
-或者从发布包或迁移包里取出 `deploy/` 下的这两个文件（覆盖更新包只带 `deploy.py`，不带空白配置，免得手动合并时盖掉你填好的那份）。
-
-或者用带令牌的 API 下载（GitHub 私有仓库必须走 API，不能用 raw 域名）：
-
-```bash
-TOKEN=你的访问令牌
-for f in deploy.py deploy.config.json; do
-  curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-    "https://api.github.com/repos/Mecoturm328/QuizKit/contents/deploy/$f?ref=master" -o "$f"
-done
-```
-
-内网 Gitea 的对应写法：
-
-```bash
-curl -fsSL -H "Authorization: token $TOKEN" \
-  "https://你的gitea/api/v1/repos/组织/仓库/raw/deploy/deploy.py?ref=master" -o deploy.py
-```
-
-### 第一次运行：直接问你仓库在哪
-
-两个文件就位后直接运行，不需要先编辑 JSON（已部署过的项目里是 `python3 QuizKit/deploy/deploy.py`）：
-
-```bash
-python3 deploy.py
-```
-
-配置里还没有仓库地址时，脚本直接打开**仓库配置页**：用 ↑↓ 选中「仓库地址」「分支」「访问令牌」，回车编辑，选「保存」后接着执行这次更新。界面画在终端里当前位置的下方，风格参照 Claude Code：圆角框、`❯` 选择指针、底部一行按键提示；令牌输入时显示成 `•`。
-
-**之后每次运行，都会先显示正在使用的配置并询问一次**：
-
-```text
-╭──────────────────────────────────────────────╮
-│ ✻ QuizKit 更新                                │
-│                                              │
-│ 仓库   git@github.com:Mecoturm328/QuizKit.git │
-│ 分支   master                                 │
-│ 访问   SSH 部署密钥                           │
-│ 部署   /home/ubuntu/QuizKit                   │
-╰──────────────────────────────────────────────╯
- 是否需要修改仓库配置、账号等？
- ❯ 1. 不用，按以上配置更新
-   2. 修改仓库与访问方式
-   3. 退出
-```
-
-回车就按原配置更新；选 2 进入配置页，保存后回到这一页再确认一次；Esc 或选 3 直接退出，不做任何事。按键：↑↓ 或 Tab 选择、数字键直接选、Enter 确认、Esc 返回；输入框里 ←→ 移动、Home/End、Ctrl+U 清空。
-
-- 想跳过这一问直接更新：`python3 QuizKit/deploy/deploy.py --yes`。
-- 只想改配置不更新：`python3 QuizKit/deploy/deploy.py --configure`。
-- **Windows** 没有这套终端界面，会退回逐行提问，问题和选项相同（输入序号，回车默认 1）。在 Linux/macOS 上终端显示不正常时，可以用 `TERM=dumb python3 QuizKit/deploy/deploy.py` 同样退回逐行提问。
-- 没有终端可问时（cron、provisioning 脚本、管道）**从不询问**：配置好了就直接更新；还没配置就报错并告诉你运行 `--configure`，不会卡在提问上。
-
-配置文件会被写成权限 600。
-
-`--dry-run` 在仓库还没设置时同样直接拒绝，不会先问你再把配置写下来——它承诺不改动任何文件。想先空跑一遍，先 `--configure` 设置好再跑。
-
-**SSH 部署密钥（推荐，服务器上不留任何令牌）**。在服务器上生成一把只读部署密钥，把公钥加到仓库的 Deploy keys：
-
-```bash
-ssh-keygen -t ed25519 -f ~/.ssh/quizkit_deploy -N ''
-cat ~/.ssh/quizkit_deploy.pub        # 贴到仓库设置的 Deploy keys，只给读权限
-cat >> ~/.ssh/config <<'CONF'
-Host github.com
-  IdentityFile ~/.ssh/quizkit_deploy
-  IdentitiesOnly yes
-CONF
-ssh -T git@github.com                # 确认能连上
-```
-
-仓库地址填 `git@github.com:Mecoturm328/QuizKit.git`。这条路径配置里不保存任何密钥。
-
-**或者用访问令牌**。地址填 `https://github.com/Mecoturm328/QuizKit.git`，脚本接着会问令牌，输入时不回显，单独存在 `source.token` 里而不是拼进地址。令牌会在克隆的那一刻才注入地址，并且登记为要遮掉的值：它既不会出现在脚本输出里，也不会出现在 git 自己回显地址的报错里。
-
-内网 Gitea 等要求「用户名 + 令牌」的服务器，在 `deploy.config.json` 的 `source` 里加上 `"username": "用户名"`，脚本按用户名加令牌认证；不写时按「令牌 + x-oauth-basic」认证，GitHub 用令牌就行。仓库地址换到另一台主机或改成 SSH 地址时，用户名和令牌一起丢掉。
-
-代价有两条，脚本会在问之前讲清楚：令牌明文留在配置文件里（权限 600，不要提交、不要随备份分享），而且会短暂出现在 git 进程的命令行上，同机其他用户看得到。SSH 部署密钥没有这两个问题。
-
-**令牌填错了**：运行 `python3 QuizKit/deploy/deploy.py`，在启动时那一问选「修改仓库与访问方式」（或直接 `--configure`），在配置页选「访问令牌」→「输入新令牌」，输入后选「保存」。拉取失败时脚本的报错里也会提示用 `--configure` 重新设置。
-
-- 想改用 SSH 部署密钥：把「仓库地址」改成 `git@主机:组织/仓库.git`。保存时令牌自动去掉，SSH 地址下也不再显示令牌一项。
-- 仍用 HTTPS，但仓库改成公开的或交给凭据助手：在配置页选「访问令牌」→「清除已保存的令牌」。逐行提问模式（Windows）里则是在令牌那一问输入一个 `-`；留空只会保留旧令牌。
-- 把地址改到另一台主机时，原来的令牌不会带过去（令牌是那台主机发的），脚本会提示并重新问。同一台主机上换仓库则可以回车保留。
-
-也可以直接编辑 `QuizKit/deploy/deploy.config.json` 的 `source.token`，它就是一份普通 JSON，权限 600。更新时只有 `source` 这一节保留你的，其余设置跟随新版本。
-
-拉取失败时脚本会直接提示是分支名错还是凭据没配好，不会卡在密码输入上。
-
-确认一遍不会动任何东西：
-
-```bash
-python3 QuizKit/deploy/deploy.py --dry-run --project quizkitaws
-```
-
-没问题就正式执行（原来没用 `-p` 指定项目名就去掉该参数）：
-
-```bash
-python3 QuizKit/deploy/deploy.py --project quizkitaws
-```
-
-切过来之后旧的 `update.sh` / `update.ps1` 会在更新成功后删掉，以后只用 `python3 QuizKit/deploy/deploy.py`。
-
-### 每次更新做了什么
-
-1. 从仓库克隆新版本到临时目录；这一步失败完全不碰现有部署。
-2. 确认原 web、db 服务正在运行。
-3. 备份数据库、AI 加密主密钥和部署配置到 `backups/update-*`。
-4. 把整个项目完整复制成同级目录的 `QuizKit.old`。
-5. 合并覆盖新版本；`.env`、`backups/` 和本地数据目录不会被动。
-6. 把脚本和你的配置归位到 `deploy/`（配置只保留你的仓库设置，其余跟随新版本）。
-7. 只构建并更新 web，等待健康检查通过。
-8. 成功后删掉 `deploy/` 之外的旧副本（见「脚本和配置放在哪」）。
-
-备份没通过校验就不会动文件；切换后启动失败会把文件和镜像一起回滚。`QuizKit.old` 始终保留，再次更新时旧的那份改名为 `QuizKit.old.时间戳`，脚本不会替你删除——它是整个项目的完整副本，注意磁盘空间。
-
-### 其他命令
-
-```bash
-python3 QuizKit/deploy/deploy.py --status
-```
-
-报告上次运行的结果。更新被中断时用它确认停在哪一步。
-
-### 初次部署
-
-还没有部署过的机器同样只拷这两个文件，放在要建项目的目录（比如 `~`）里直接运行 `python3 deploy.py`：脚本先问仓库地址，再克隆仓库、建出 `QuizKit/` 并执行首次部署（`deploy/start.sh` 生成随机数据库密码写入 `QuizKit/.env`），最后把自己和配置移进 `QuizKit/deploy/`，并告诉你以后怎么运行。
-
-## 数据持久化、更新与备份
-
-- `postgres_data`：账号、题库、题目、答题记录、错题、AI 加密配置。挂载到 `/var/lib/postgresql`，PostgreSQL 18 默认数据目录为 `/var/lib/postgresql/18/docker`，遵循[官方镜像说明](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)。
-- `app_data`：AI 加密主密钥。
-- 删除题库会级联删除该题库的练习记录；页面有二次确认。
-- `docker compose down` 不删除持久卷；**不要运行 `down -v`，除非确定删除全部数据。**
-
-应用代码更新后运行 `docker compose up -d --build`，持久卷中的数据不会因重建应用容器丢失。数据库跨主版本升级需要单独迁移：如果之前已用 PostgreSQL 17 创建数据，请先从仍在运行的 17 容器导出备份，再恢复到使用全新数据卷的 PostgreSQL 18；不能直接用 18 读取 17 的数据目录。确认迁移成功前保留原卷，不要执行 `down -v`。首次部署无需迁移。备份示例：
-
-```sh
-mkdir -p backups
-docker compose exec -T db pg_dump -U clarity -d clarity -Fc > backups/clarity.dump
-docker compose cp web:/app/data/master.key backups/master.key
-```
-
-请同时安全保管数据库备份与主密钥，丢失主密钥将无法解密原 AI Key。恢复到已启动的空部署时：
-
-```sh
-docker compose exec -T db pg_restore -U clarity -d clarity --clean --if-exists < backups/clarity.dump
-docker compose cp backups/master.key web:/app/data/master.key
-docker compose restart web
-```
-
-恢复是覆盖操作，应先确认备份和目标。拷贝后确保密钥由容器内 node 用户可读、权限为 600。
 
 ## 本地开发
 
@@ -662,4 +772,4 @@ Windows 导出脚本：`migration/Export-QuizKitMigration.ps1`；AWS 恢复脚�
 - 题干图片修改纳入内容版本与掌握状态重置；历史作答、收藏和错题保留。
 - 已验证真实 DOCX 提取和图片位置、错误格式修正、保存/练习/编辑/导出、账号隔离、AI 多模态消息与 UUID 回退；17 项真实 PostgreSQL 集成检查通过。浏览器验证旧题库打开/提交、Word 上传入库、替换图片保存、390px 手机图片显示且无横向溢出。开发机未执行真实 Docker 构建，本包不宣称已在用户 AWS 上更新。
 
-当前 AWS 项目更新：在 `~` 执行 `python3 QuizKit/deploy/deploy.py --project quizkitaws`。原部署里还没有这个脚本时，先按「用 deploy.py 部署和更新」一节把它放进去，是一次性操作。
+当前 AWS 项目更新：在 `~` 执行 `python3 QuizKit/deploy/deploy.py --project quizkitaws`。原部署里还没有这个脚本时，先按「统一部署脚本 deploy.py」一节的「从旧版本升级」把它放进去，是一次性操作。

@@ -204,10 +204,13 @@ app.get('/api/banks', async (req, res) => {
 });
 app.patch('/api/banks/:id', async (req, res) => {
   const id = uuid.parse(req.params.id);
+  // Each field is optional: the menu toggles auto-next and renames separately.
   const data = z.object({
-    autoNext: z.boolean()
-  }).parse(req.body);
-  const r = await pool.query('UPDATE banks SET auto_next=$1 WHERE id=$2 AND user_id=$3 RETURNING *', [data.autoNext, id, req.user.id]);
+    autoNext: z.boolean().optional(),
+    name: bankFileSchema.shape.name.optional()
+  }).strict().refine(d => d.autoNext !== undefined || d.name !== undefined, '没有要修改的内容').parse(req.body);
+  const r = await pool.query(`UPDATE banks SET auto_next=coalesce($1, auto_next), name=coalesce($2, name)
+     WHERE id=$3 AND user_id=$4 RETURNING *`, [data.autoNext ?? null, data.name ?? null, id, req.user.id]);
   if (!r.rowCount) throw fail('题库不存在', 404);
   res.json(r.rows[0]);
 });

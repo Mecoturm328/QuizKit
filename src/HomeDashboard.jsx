@@ -1,5 +1,6 @@
-import { ArrowUpRight, BookOpen, Download, Languages, Monitor, MoreHorizontal, Palette, Play, RotateCcw, SlidersHorizontal, Trash2, TrendingUp } from 'lucide-react';
-import { Toggle, usePresence } from './ui';
+import { ArrowUpRight, BookOpen, Download, Languages, Monitor, MoreHorizontal, Palette, PencilLine, Play, RotateCcw, SlidersHorizontal, Trash2, TrendingUp } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Modal, Toggle, usePresence } from './ui';
 const icons = {
   monitor: Monitor,
   languages: Languages,
@@ -39,15 +40,23 @@ export function BankCard({
   onDelete,
   onExport,
   onManage,
+  onRename,
   onWrong
 }) {
   const Icon = icons[bank.icon] || BookOpen;
   const percent = bank.total ? Math.round(bank.mastered / bank.total * 100) : 0;
   const [menuShown, menuClosing] = usePresence(menu, 140);
-  return <article className="bank-card glass">
+  // The menu closes as a dialog opens; focusing ⋯ first gives the dialog
+  // somewhere to return focus to when it closes.
+  const trigger = useRef(),
+    fromMenu = action => () => {
+      trigger.current?.focus();
+      action();
+    };
+  return <article className={'bank-card glass' + (menuShown ? ' menu-open' : '')}>
   <div className="bank-top">
     <span className={'bank-icon ' + bank.color}><Icon size={23} /></span>
-    <button className="icon-button" onClick={onMenu} aria-label={bank.name + '设置'} aria-expanded={menu}>
+    <button className="icon-button" ref={trigger} onClick={onMenu} aria-label={bank.name + '设置'} aria-expanded={menu}>
       <MoreHorizontal size={20} />
     </button>
   </div>
@@ -56,12 +65,16 @@ export function BankCard({
       <span>答对自动下一题</span>
       <Toggle value={bank.auto_next} onChange={autoNext} label="答对自动下一题" />
     </div>
+    <button onClick={fromMenu(onRename)}><PencilLine size={15} />重命名题库</button>
     <button onClick={onManage}><SlidersHorizontal size={15} />管理题目</button>
     <button onClick={() => onExport(true)}><Download size={15} />导出题库 JSON（含答题记录）</button>
     <button onClick={() => onExport(false)}><Download size={15} />导出题库 JSON（仅题目）</button>
-    <button className="red-text" onClick={onDelete}><Trash2 size={15} />删除题库</button>
+    <button className="red-text" onClick={fromMenu(onDelete)}><Trash2 size={15} />删除题库</button>
   </div>}
-  <button className="bank-title" onClick={start}>{bank.name}<ArrowUpRight size={17} /></button>
+  <button className="bank-title" onClick={start} title={bank.name}>
+    {bank.name}
+    <ArrowUpRight size={17} />
+  </button>
   <div className="bank-meta">
     <span>{bank.total} 道题目</span>
     <span>·</span>
@@ -106,4 +119,31 @@ export function Weekly({
           }} /></div><small>{i === 6 ? '今' : new Date(d.day + 'T12:00:00').toLocaleDateString('zh-CN', {
             weekday: 'narrow'
           })}</small></div>)}</div></div>;
+}
+// The bank's name is shown on its card, in practice and in exported file
+// names; the same limits as an imported bank's name.
+export function RenameBank({
+  bank,
+  onClose,
+  onSave
+}) {
+  const [name, setName] = useState(bank.name),
+    [busy, setBusy] = useState(false);
+  const trimmed = name.trim();
+  return <Modal title="重命名题库" onClose={onClose}><form onSubmit={async e => {
+      e.preventDefault();
+      if (!trimmed || trimmed === bank.name || busy) return;
+      setBusy(true);
+      try {
+        await onSave(trimmed);
+      } finally {
+        setBusy(false);
+      }
+    }}>
+    <label>题库名称<input autoFocus value={name} maxLength={100} onFocus={e => e.target.select()} onChange={e => setName(e.target.value)} /></label>
+    <div className="modal-actions">
+      <button type="button" className="secondary" onClick={onClose}>取消</button>
+      <button type="submit" className="primary" disabled={!trimmed || trimmed === bank.name || busy}>保存</button>
+    </div>
+  </form></Modal>;
 }
