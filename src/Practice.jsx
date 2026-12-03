@@ -424,6 +424,7 @@ export default function Practice({
     canPrevious: index > 0,
     canNext: index < (questions?.length || 0) - 1,
     canSubmit: !memorizing && !subjective && !result && Boolean(canSubmit),
+    questionType: q?.type,
     onNavigationStart: () => setHoldAuto(true),
     onPrevious: () => setIndex(i => Math.max(0, i - 1)),
     onNext: () => setIndex(i => Math.min((questions?.length || 1) - 1, i + 1)),
@@ -461,6 +462,8 @@ export default function Practice({
     shuffleOptions: config.shuffleOptions
   });
   // The bottom bar's middle action; a new key replays its stretch-in when it changes.
+  // ⌘ on Apple keyboards, Ctrl elsewhere; both work (navigation-utils accepts either).
+  const submitShortcut = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ Enter' : 'Ctrl + Enter';
   const barMode = memorizing ? 'study' : result ? 'analysis' : subjective ? 'subjective' : submitOnSelect ? 'tap' : 'submit';
   const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quote={q ? quoteRequest(q, {
     number: index + 1
@@ -614,12 +617,16 @@ export default function Practice({
               definition: '写出定义和关键特征，提交 AI 评分或自行评价',
               short: '组织要点作答，提交 AI 评分或自行评价',
               drawing: '上传作答图或完整描述图表，提交 AI 评分或自行评价'
-            }[q.type]}</p>
+            }[q.type]}</p>{!isMobile && !memorizing && !result && ['single', 'multiple', 'boolean'].includes(q.type) && <p className="keyboard-hint" aria-hidden="true">
+     <kbd>↑</kbd><kbd>↓</kbd> 选择选项 · {submitOnSelect ? <><kbd>Enter</kbd> 提交</> : <><kbd>Enter</kbd> {q.type === 'multiple' ? '勾选' : '选中'} · <kbd>
+       {submitShortcut}
+     </kbd> 提交</>}
+   </p>}
  {memorizing ? <StudyAnswer key={q.id + ':' + q.revision} question={q} shuffleOptions={config.shuffleOptions} /> : <>
  {['single', 'multiple', 'boolean'].includes(q.type) && <div className={'answer-options ' + (q.type === 'boolean' ? 'boolean-options' : '')}>{q.options.map(o => {
                 const selected = Array.isArray(answer) ? answer.includes(o.id) : answer === o.id;
                 const correct = result && (Array.isArray(result.answer) ? result.answer.includes(o.id) : result.answer === o.id);
-                return <button key={o.id} disabled={Boolean(result) || busy} className={'answer-option ' + (selected ? 'selected ' : '') + (result ? correct ? 'correct' : selected ? 'incorrect' : 'muted' : '')} onClick={() => selectOption(o.id)}>
+                return <button key={o.id} disabled={Boolean(result) || busy} className={'answer-option ' + (selected ? 'selected ' : '') + (result ? correct ? 'correct' : selected ? 'incorrect' : 'muted' : '')} aria-pressed={result ? undefined : selected} onClick={() => selectOption(o.id)}>
                   <span className={'option-letter ' + (q.type === 'multiple' ? 'square' : '')}>
                     {result && correct ? <Check size={18} /> : result && selected ? <X size={18} /> : q.optionLabels[o.id]}
                   </span>
@@ -675,7 +682,7 @@ export default function Practice({
  </span> : submitOnSelect ? <span className="submitted-status" role="status">
    {busy && <Loader2 size={17} className="spin" />}
    {busy ? '正在提交答案…' : '点击选项即提交并查看答案'}
- </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()}>{busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}提交答案，查看对错</button> : <span className={'submitted-status ' + (result.correct ? 'right' : 'wrong')}>{result.correct ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}已提交 · {subjective ? result.aiGrading ? `AI ${result.aiGrading.score} 分 · ${result.correct ? '已掌握' : '需复习'}` : result.correct ? '自评已掌握' : '自评需复习' : result.correct ? '正确' : '错误'}</span>}{!memorizing && result && resumeBank && <button className="secondary" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={15} />重新作答</button>}{index === questions.length - 1 && <button className="secondary" disabled={busy} onClick={() => {
+ </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()} title={`提交答案（${submitShortcut}）`} aria-keyshortcuts="Meta+Enter Control+Enter">{busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}提交答案，查看对错</button> : <span className={'submitted-status ' + (result.correct ? 'right' : 'wrong')}>{result.correct ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}已提交 · {subjective ? result.aiGrading ? `AI ${result.aiGrading.score} 分 · ${result.correct ? '已掌握' : '需复习'}` : result.correct ? '自评已掌握' : '自评需复习' : result.correct ? '正确' : '错误'}</span>}{!memorizing && result && resumeBank && <button className="secondary" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={15} />重新作答</button>}{index === questions.length - 1 && <button className="secondary" disabled={busy} onClick={() => {
                   setFinished(true);
                   refresh();
                 }}>查看本轮结果</button>}</div></div></>}

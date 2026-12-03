@@ -7,10 +7,26 @@ const reduceMotionQuery = '(prefers-reduced-motion: reduce)';
 const editable = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
 const modalOpen = () => Boolean(document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'));
 const asElement = target => target instanceof Element ? target : target?.parentElement;
+// Whether part of el shows inside the window and every scrolling box around it.
+function inView(el) {
+  const rect = el.getBoundingClientRect();
+  let top = 0,
+    bottom = window.innerHeight;
+  for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
+    if (!/(auto|scroll|hidden|clip)/.test(getComputedStyle(box).overflowY)) continue;
+    const r = box.getBoundingClientRect();
+    top = Math.max(top, r.top);
+    bottom = Math.min(bottom, r.bottom);
+  }
+  return rect.height > 0 && rect.bottom > top + 1 && rect.top < bottom - 1;
+}
 export default function usePracticeNavigation(options) {
   const latest = useRef(options),
     surface = useRef(null),
-    suppressClickUntil = useRef(0);
+    suppressClickUntil = useRef(0),
+    // The option that holds focus only because it was clicked: Chrome focuses
+    // buttons on click without showing it, and Enter there must still submit.
+    clickedOption = useRef(null);
   latest.current = options;
   const [element, setElement] = useState(null),
     [transitioning, setTransitioning] = useState(false),
@@ -170,9 +186,43 @@ export default function usePracticeNavigation(options) {
       // otherwise focusing it must not cost the student Enter or arrow navigation.
       const code = target?.closest('.code-block pre');
       if (code) targetKind = (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && code.scrollWidth > code.clientWidth + 1 ? 'widget' : 'plain'; else if (target?.closest('.order-item,.matching,[role="slider"],[role="listbox"]')) targetKind = 'widget'; else if (target?.closest(editable)) targetKind = inside && target.matches('.blank-fields input') ? 'blank-input' : 'editable'; else if (target?.closest('button,a,summary,[role="button"]')) targetKind = !inside ? 'outside-control' : target.closest('.answer-option') ? 'answer-option' : 'control';
+      // Options that can still be chosen: none once answered (they are disabled),
+      // and then ↑/↓ go back to scrolling the page.
+      const options = surface.current ? [...surface.current.querySelectorAll('.answer-option:not(:disabled)')] : [];
+      const focusedOption = target?.closest('.answer-option');
+      const vertical = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+      // A focused box that scrolls on its own (the 放大查看 image, a tall code
+      // block) keeps ↑/↓ while it can still move that way.
+      const box = vertical ? target?.closest('[tabindex]:not(.answer-option),pre') : null;
+      if (box && surface.current?.contains(box) && /(auto|scroll)/.test(getComputedStyle(box).overflowY) && (event.key === 'ArrowDown' ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0)) targetKind = 'widget';
+      // An option that keeps focus after ↑ scrolled the page back to the stem
+      // no longer counts as the starting point: ↓ scrolls down to the options
+      // again before stepping, instead of jumping straight past A.
+      let optionIndex = options.indexOf(focusedOption);
+      if (vertical && optionIndex >= 0 && !inView(focusedOption)) optionIndex = -1;
+      if (event.key === 'Tab') clickedOption.current = null;
+      let canEnterOptions = false;
+      if (options.length && optionIndex < 0 && vertical) {
+        // From outside, ↓ lands on the first option and ↑ on the last, but only
+        // when that option is already in view — otherwise the arrow scrolls, so
+        // a long stem or code block can still be read. ↑ only enters from below
+        // the options (上一题/下一题); from the stem above it scrolls back up.
+        const down = event.key === 'ArrowDown',
+          entry = options[down ? 0 : options.length - 1],
+          group = entry.parentElement,
+          below = Boolean(target && !target.contains(group) && !group.contains(target) && group.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+        canEnterOptions = (down || below) && inView(entry);
+      }
       const action = practiceKeyboardAction({
         ...latest.current,
         enabled: latest.current.enabled && !motion.current.isBusy(),
+        optionCount: options.length,
+        optionIndex,
+        canEnterOptions,
+        optionKeyboardFocused: Boolean(focusedOption) && focusedOption !== clickedOption.current,
+        optionInView: !focusedOption || event.key !== 'Enter' || inView(focusedOption),
+        optionSelected: Boolean(focusedOption?.classList.contains('selected')),
+        multiple: latest.current.questionType === 'multiple',
         key: event.key,
         keyCode: event.keyCode,
         repeat: event.repeat,
@@ -187,9 +237,27 @@ export default function usePracticeNavigation(options) {
       });
       if (!action) return;
       event.preventDefault();
+      if (action === 'ignore') return;
+      if (action === 'reveal-option') {
+        focusedOption.scrollIntoView({
+          block: 'nearest'
+        });
+        return;
+      }
+      if (action === 'option-next' || action === 'option-previous') {
+        const step = action === 'option-next' ? 1 : -1;
+        const next = optionIndex < 0 ? step > 0 ? 0 : options.length - 1 : optionIndex + step;
+        clickedOption.current = null;
+        options[next].focus();
+        return;
+      }
       invoke(action);
     }
+    function onPointerDown(event) {
+      clickedOption.current = asElement(event.target)?.closest('.answer-option') ?? null;
+    }
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
     const removeClickGuard = attachPracticeSwipeClickGuard(document, {
       getSurface: () => surface.current,
       getDeadline: () => suppressClickUntil.current,
@@ -199,6 +267,7 @@ export default function usePracticeNavigation(options) {
     });
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       removeClickGuard();
     };
   }, []);
