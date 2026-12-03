@@ -19,7 +19,7 @@ def add(source, target):
 
 top = ['Dockerfile', '.dockerignore', '.gitignore', '.env.example', 'compose.yaml',
        'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
-       'vite.config.js', 'README.md', 'CLAUDE.md', '更新说明.txt',
+       'vite.config.js', 'README.md', '更新说明.txt',
        'deploy/start.sh', 'deploy/start.ps1', 'deploy/deploy.py', 'deploy/deploy.config.json',
        'deploy/compose.https.yaml', 'deploy/Caddyfile', 'deploy/enable-https.sh']
 for name in top:

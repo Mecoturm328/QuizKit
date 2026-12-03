@@ -11,3 +11,8 @@ coverage/
 .qa-data/
 master.key
 __pycache__/
+
+# AI 编码助手的本地文件（开发说明、会话设置），只留在本机，不进仓库和分发包。
+CLAUDE.md
+CLAUDE.local.md
+.claude/

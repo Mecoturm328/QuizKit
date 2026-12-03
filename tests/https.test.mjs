@@ -848,3 +848,17 @@ test('已启用时不带参数重跑：自己的域名沿用，sslip.io 的网�
     });
   }
 });
+test('AI 编码助手的本地文件（CLAUDE.md、.claude/）不进仓库、镜像和分发包，已部署服务器上的旧副本在更新时清掉', async () => {
+  const gitignore = read('.gitignore');
+  for (const name of ['CLAUDE.md', 'CLAUDE.local.md', '.claude/']) assert.ok(gitignore.split('\n').includes(name), `.gitignore 缺 ${name}`);
+  assert.match(read('.dockerignore'), /^\.claude$/m);
+  for (const script of ['build-release-package.py', 'build-update-package.py', 'build-migration-package.py']) {
+    assert.doesNotMatch(read(path.join('scripts', script)), /'CLAUDE\.md'/, `${script} 不能再打包 CLAUDE.md`);
+  }
+  assert.ok(JSON.parse(read('deploy/deploy.config.json')).relocate.obsolete.includes('CLAUDE.md'));
+  const tracked = spawnSync('git', ['ls-files', 'CLAUDE.md', '.claude'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  });
+  if (tracked.status === 0) assert.equal(tracked.stdout.trim(), '', 'git 不再跟踪这些文件');
+});

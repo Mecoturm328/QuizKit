@@ -19,3 +19,6 @@ docs/screenshots
 .DS_Store
 
 迁移到AWS
+CLAUDE.md
+CLAUDE.local.md
+.claude

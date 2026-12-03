@@ -14,7 +14,7 @@ TOP_FILES = [
     'Dockerfile', '.dockerignore', '.gitignore', 'index.html', 'vite.config.js',
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md',
     'deploy/deploy.py', '更新说明.txt', 'scripts/dev.mjs',
-    'scripts/format.mjs', 'CLAUDE.md',
+    'scripts/format.mjs',
     'deploy/start.sh', 'deploy/start.ps1',
     # HTTPS lives in its own compose file precisely because this package leaves
     # compose.yaml alone: the overlay, its Caddyfile and the switch all ship here.

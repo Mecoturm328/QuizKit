@@ -26,7 +26,7 @@
     "deploy.config.json"
   ],
   "relocate": {
-    "comment": "旧版本放在项目根目录、现在移到 deploy/ 的文件。更新成功后删掉根目录的旧副本（deploy/ 里有新的才删），obsolete 是已经不用的旧脚本。.env 里还引用着根目录旧路径（V4.3 启用过 HTTPS）时一个都不删，先运行 sh deploy/enable-https.sh 改用新路径。被删的文件仍在 QuizKit.old 快照里。",
+    "comment": "旧版本放在项目根目录、现在移到 deploy/ 的文件。更新成功后删掉根目录的旧副本（deploy/ 里有新的才删），obsolete 是已经不用的旧脚本。.env 里还引用着根目录旧路径（V4.3 启用过 HTTPS）时一个都不删，先运行 sh deploy/enable-https.sh 改用新路径。被删的文件仍在 QuizKit.old 快照里。CLAUDE.md 是 AI 编码助手的本地开发说明，已不再随仓库发布，更新时从服务器上清掉旧副本。",
     "files": [
       "enable-https.sh",
       "start.sh",
@@ -36,7 +36,8 @@
     ],
     "obsolete": [
       "update.sh",
-      "update.ps1"
+      "update.ps1",
+      "CLAUDE.md"
     ],
     "keepIfReferencedIn": [
       ".env"

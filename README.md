@@ -448,7 +448,7 @@ Dockerfile          多阶段容器构建
 compose.yaml        网站 + PostgreSQL 编排
 ```
 
-改代码前请先看 [CLAUDE.md](CLAUDE.md)：那里写了中间件顺序、前后端共用模块、迁移方式和依赖约束等容易踩的点。提交前执行 `pnpm format`。
+提交前执行 `pnpm format`。
 
 本版本面向独立用户与自托管学习空间；不包含组织管理、管理员重置密码、邮件找回、多人共享题库、内置 OCR 或离线 AI。
 

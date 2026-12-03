@@ -39,7 +39,7 @@ BUILD_FILES = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'index.html',
     'vite.config.js', '.gitignore', 'scripts/dev.mjs', 'scripts/format.mjs',
 ]
-DOC_FILES = ['README.md', 'CLAUDE.md']
+DOC_FILES = ['README.md']
 # Application code, the built front end, and the tests that verify a deployment.
 APP_DIRS = ['src', 'server', 'public', 'dist', 'tests']
 # Data migration: export on the old host, restore on the new one.
