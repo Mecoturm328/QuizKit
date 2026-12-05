@@ -27,7 +27,9 @@ export default function AIChat({
   questionId,
   notify,
   quote,
-  quickAction
+  quickAction,
+  attemptId,
+  optionLabels
 }) {
   const [messages, setMessages] = useState(null);
   const [draft, setDraft] = useState('');
@@ -117,7 +119,15 @@ export default function AIChat({
         body: {
           bankId,
           questionId: questionId ?? null,
-          message
+          message,
+          // The answer on screen, so the AI talks about what the user sees.
+          ...(attemptId ? {
+            attemptId
+          } : {}),
+          // The letters on screen, so 「我选的 B」 means the same option to the AI.
+          ...(optionLabels ? {
+            optionLabels
+          } : {})
         }
       });
       // Keep the question at the top while the reply appears under it.

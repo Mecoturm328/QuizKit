@@ -317,3 +317,131 @@ test('AI 答疑：服务不支持 tools 参数时不带工具重试，并在之�
     model.close();
   }
 });
+test('AI 答疑：看得到练习界面上正显示的作答，乱序时用界面上的字母，不会拿错作答', async () => {
+  const model = await fakeModel(() => text('模拟回答'));
+  try {
+    const stamp = Date.now();
+    const a = await client('chatans' + stamp),
+      b = await client('chatansb' + stamp);
+    for (const who of [a, b]) await who('/ai/config', {
+      baseUrl: model.url,
+      model: 'local-test',
+      maxTokens: 2048,
+      temperature: 0.3
+    }, 'PUT');
+    const saved = await a('/import/save', {
+      name: '作答上下文',
+      questions: [{
+        type: 'single',
+        prompt: '哪个协议面向连接？',
+        options: [{
+          id: 'A',
+          text: 'TCP'
+        }, {
+          id: 'B',
+          text: 'UDP'
+        }, {
+          id: 'C',
+          text: 'IP'
+        }],
+        answer: 'A',
+        explanation: 'TCP 面向连接。'
+      }, {
+        type: 'short',
+        prompt: '简述三次握手。',
+        explanation: 'SYN、SYN-ACK、ACK。'
+      }]
+    });
+    const [single, short] = (await a('/banks/' + saved.data.id + '/questions')).data.items;
+    const system = () => model.seen.at(-1).messages.find(m => m.role === 'system').content;
+    const ask = (who, questionId, extra = {}, bankId = saved.data.id) => who('/ai/chat', {
+      bankId,
+      questionId,
+      message: '我错在哪？',
+      ...extra
+    });
+    const attemptId = crypto.randomUUID();
+    assert.equal((await a('/answers', {
+      questionId: single.id,
+      attemptId,
+      revision: 1,
+      answer: 'B'
+    })).data.correct, false);
+    await ask(a, single.id, {
+      attemptId
+    });
+    assert.match(system(), /用户对这道题的作答（练习界面上正显示的这一次）：B\. UDP/);
+    assert.match(system(), /判分结果：答错了/);
+    // 界面上没有显示作答（错题复习、随机测验从空白开始，再做一次，评分还没回来）：
+    // 哪怕存过作答也不附上，免得 AI 讲一个用户看不到的答案
+    await ask(a, single.id);
+    assert.match(system(), /还没有提交这道题的作答/);
+    assert.doesNotMatch(system(), /用户对这道题的作答/);
+    // 乱序：界面上 A=原 C、B=原 A、C=原 B，原题 B（UDP）在界面上是 C
+    await ask(a, single.id, {
+      attemptId,
+      optionLabels: {
+        A: 'B',
+        B: 'C',
+        C: 'A'
+      }
+    });
+    assert.match(system(), /界面上的 B = 原题 A/);
+    assert.match(system(), /作答.*：C\. UDP/);
+    assert.equal((await ask(a, single.id, {
+      attemptId,
+      optionLabels: {
+        A: 'B',
+        B: 'B',
+        C: 'A'
+      }
+    })).status, 200, '对不上的字母表直接忽略，不报错');
+    assert.doesNotMatch(system(), /选项字母和上面的原题不同/);
+    // 主观题：文字作答和自评
+    const essay = crypto.randomUUID();
+    await a('/answers', {
+      questionId: short.id,
+      attemptId: essay,
+      revision: 1,
+      answer: '先发 SYN，再回 ACK',
+      selfAssessment: false
+    });
+    await ask(a, short.id, {
+      attemptId: essay
+    });
+    assert.match(system(), /作答.*先发 SYN，再回 ACK/);
+    assert.match(system(), /用户自评：需复习/);
+    // 作答 id 和题目对不上：不附上
+    await ask(a, short.id, {
+      attemptId
+    });
+    assert.doesNotMatch(system(), /用户对这道题的作答/);
+    // 别的账号拿到这个作答 id 也读不到
+    assert.equal((await ask(b, single.id, {
+      attemptId
+    })).status, 404);
+    const own = await b('/import/save', {
+      name: '别人的题库',
+      questions: [{
+        type: 'single',
+        prompt: '别人的题',
+        options: [{
+          id: 'A',
+          text: '甲'
+        }, {
+          id: 'B',
+          text: '乙'
+        }],
+        answer: 'A'
+      }]
+    });
+    const [theirs] = (await b('/banks/' + own.data.id + '/questions')).data.items;
+    await ask(b, theirs.id, {
+      attemptId
+    }, own.data.id);
+    assert.doesNotMatch(system(), /UDP/);
+    assert.match(system(), /还没有提交这道题的作答/);
+  } finally {
+    model.close();
+  }
+});

@@ -465,7 +465,7 @@ export default function Practice({
   // ⌘ on Apple keyboards, Ctrl elsewhere; both work (navigation-utils accepts either).
   const submitShortcut = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ Enter' : 'Ctrl + Enter';
   const barMode = memorizing ? 'study' : result ? 'analysis' : subjective ? 'subjective' : submitOnSelect ? 'tap' : 'submit';
-  const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} notify={notify} quote={q ? quoteRequest(q, {
+  const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} attemptId={result ? attempt.current : undefined} optionLabels={['single', 'multiple', 'boolean'].includes(q?.type) ? q.optionLabels : undefined} notify={notify} quote={q ? quoteRequest(q, {
     number: index + 1
   }) : null} quickAction={{
     label: '解析当前题目',

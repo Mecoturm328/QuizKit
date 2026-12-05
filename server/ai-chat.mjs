@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { pool, transaction } from './db.mjs';
 import { aiClient } from './ai.mjs';
-import { answerWithBankTools, bankOverview, bankTools, createBankToolExecutor, createToolSupportMemo, outlineLine, questionDetail, toolSupportKey, OUTLINE_HEAD_BUDGET } from './ai-tools.mjs';
+import { answerWithBankTools, attemptDetail, bankOverview, bankTools, createBankToolExecutor, createToolSupportMemo, displayLabels, outlineLine, questionDetail, toolSupportKey, OUTLINE_HEAD_BUDGET } from './ai-tools.mjs';
 export { questionDetail } from './ai-tools.mjs';
 const uuid = z.string().uuid();
 const fail = (message, status = 400) => Object.assign(new Error(message), {
@@ -23,7 +23,15 @@ export const FALLBACK_LINE_LENGTH = 100;
 const askSchema = z.object({
   bankId: uuid,
   questionId: uuid.nullish(),
-  message: z.string().trim().min(1).max(2000)
+  message: z.string().trim().min(1).max(2000),
+  // The attempt whose result the practice screen is showing for this question,
+  // sent only once there is a result. The screen is the only one that knows:
+  // review and quiz modes start every question blank, 再做一次 and a running
+  // AI grade have no row yet, so "the newest saved attempt" is often not it.
+  attemptId: uuid.nullish(),
+  // Option id → the letter the practice screen shows for it; checked against
+  // the question in displayLabels().
+  optionLabels: z.record(z.string().max(100), z.string().max(4)).nullish()
 });
 
 // A compact index of the bank, so the assistant can answer "which questions
@@ -126,7 +134,10 @@ export function registerAIChat(app, limit) {
       role: 'user',
       content: tagged(data.message, data.questionId)
     }];
-    const detail = questionDetail(current);
+    // The answer on screen, if the screen says it is showing one: only this
+    // user's attempt on this very question counts.
+    const attempt = current && data.attemptId ? (await pool.query('SELECT answer, correct, result FROM attempts WHERE id=$1 AND user_id=$2 AND question_id=$3', [data.attemptId, user, current.id])).rows[0] ?? null : null;
+    const detail = current ? questionDetail(current) + '\n\n' + attemptDetail(current.body, attempt, displayLabels(current.body, data.optionLabels)) : '';
     const client = await aiClient(user);
     // The executor sees only this bank's rows, already filtered by user above:
     // no tool argument can reach another bank or account.

@@ -9,7 +9,7 @@
 // conversation loop takes its model call as a parameter so it can be tested
 // without a network or a database.
 import { z } from 'zod';
-import { labels, types } from './questions.mjs';
+import { isSubjective, labels, types } from './questions.mjs';
 
 // Every size below is bounded because tool results are re-sent with each
 // round and the user pays for those tokens.
@@ -61,6 +61,71 @@ export function questionDetail(row) {
   if (body.answer !== null && body.answer !== undefined) parts.push('标准答案：' + JSON.stringify(body.answer));
   if (body.explanation) parts.push('解析：' + body.explanation);
   return parts.join('\n');
+}
+
+// The letters the practice screen shows for the options (A, B, C… in display
+// order) when they differ from the option ids, e.g. with shuffled options.
+// Only a complete, well-formed mapping for this question's options is used.
+// Only choice questions show letters; ordering and matching show text.
+const LETTERED = ['single', 'multiple', 'boolean'];
+export function displayLabels(body, given) {
+  const ids = (body?.options ?? []).map(o => o.id);
+  if (!LETTERED.includes(body?.type) || !given || typeof given !== 'object' || !ids.length) return null;
+  const letters = ids.map(id => given[id]);
+  if (Object.keys(given).length !== ids.length || letters.some(l => typeof l !== 'string' || !/^[A-Z]$/.test(l)) || new Set(letters).size !== ids.length) return null;
+  return ids.some((id, i) => letters[i] !== id) ? Object.fromEntries(ids.map((id, i) => [id, letters[i]])) : null;
+}
+const ANSWER_LIMIT = 3000;
+// The user's answer in words, with the letters the user saw.
+function answerWords(body, answer, shown) {
+  // Choice questions with the letter the user saw; ordering and matching by
+  // text alone, as on screen.
+  const option = id => {
+    const found = body.options?.find(o => o.id === id);
+    if (!found) return String(id);
+    return LETTERED.includes(body.type) ? `${shown?.[id] ?? id}. ${found.text}` : found.text;
+  };
+  switch (body.type) {
+    case 'single':
+    case 'boolean':
+      return typeof answer === 'string' ? option(answer) : null;
+    case 'multiple':
+      return Array.isArray(answer) ? answer.length ? answer.map(option).join('；') : '（一个选项都没选）' : null;
+    case 'order':
+      return Array.isArray(answer) ? answer.map(option).join(' → ') : null;
+    case 'blank':
+      return Array.isArray(answer) ? answer.map((v, i) => `第 ${i + 1} 空：${String(v ?? '').trim() || '（空）'}`).join('；') : null;
+    case 'match':
+      return answer && typeof answer === 'object' && !Array.isArray(answer) ? (body.options ?? []).map(o => `${option(o.id)} → ${body.right?.find(r => r.id === answer[o.id])?.text ?? '（未连线）'}`).join('；') : null;
+    default:
+      return typeof answer === 'string' ? answer.trim() || '（没有文字作答）' : null;
+  }
+}
+// What the user answered on the question on screen and how it was judged: the
+// attempt the practice screen is showing (same revision, after any restart),
+// or null when there is none. Without it the assistant cannot tell the user
+// where they went wrong.
+export function attemptDetail(body, attempt, shown = null) {
+  if (!body) return '';
+  const lines = [];
+  if (shown) lines.push(`用户界面上的选项字母和上面的原题不同：${body.options.map(o => `界面上的 ${shown[o.id]} = 原题 ${o.id}`).join('，')}。用户说的字母指界面上的字母，讲解时也用界面上的字母。`);
+  if (!attempt) {
+    lines.push('用户在练习界面上还没有提交这道题的作答（可能还没做、正在重新作答，或者在等评分），不要假定用户选了什么。');
+    return lines.join('\n');
+  }
+  const words = answerWords(body, attempt.answer, shown);
+  const text = words === null ? JSON.stringify(attempt.answer) : words;
+  lines.push('用户对这道题的作答（练习界面上正显示的这一次）：' + (text.length > ANSWER_LIMIT ? cut(text, ANSWER_LIMIT) + '…（过长，已截断）' : text));
+  const r = attempt.result ?? {};
+  if (!isSubjective(body.type)) lines.push(`判分结果：${attempt.correct ? '答对了' : '答错了'}`); else if (r.gradingMethod === 'ai' && r.aiGrading && typeof r.aiGrading.score === 'number') {
+    const g = r.aiGrading;
+    lines.push(`AI 评分：${g.score}/100（${g.threshold ?? '?'} 分算掌握），${attempt.correct ? '已达到' : '未达到'}`);
+    if (g.summary) lines.push('评语：' + cut(String(g.summary), 600));
+    if (Array.isArray(g.missingPoints) && g.missingPoints.length) lines.push('遗漏要点：' + cut(g.missingPoints.map(String).join('；'), 600));
+  } else lines.push(`用户自评：${attempt.correct ? '已掌握' : '需复习'}`);
+  if (Array.isArray(r.submittedImages) && r.submittedImages.length) lines.push(`另附 ${r.submittedImages.length} 张作答图片（这里看不到图片内容）。`);
+  lines.push('用户问「我错在哪」「我的答案对不对」时，以这份作答为准，不用让用户再贴一遍答案。');
+  return lines.join('\n');
 }
 function toolDetail(row) {
   const body = row.body;

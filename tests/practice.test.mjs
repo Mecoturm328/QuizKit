@@ -184,7 +184,8 @@ test('「发送题目并解析」：没乱序不加对照；没作答不编造�
     shuffleOptions: true
   });
   assert.match(essay, /答案要点/);
-  assert.doesNotMatch(essay, /我的作答|对照/);
+  assert.match(essay, /结合我的作答/, '其他题型请 AI 对照服务端附上的作答讲解');
+  assert.doesNotMatch(essay, /很长的作答|对照/, '作答本身不贴进消息');
 });
 test('quoteRequest：只引用题号和题干开头，跳过代码和【图N】，不带答案', () => {
   const fence = '```';

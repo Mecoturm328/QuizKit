@@ -106,6 +106,8 @@ export function analysisRequest(q, {
   const objective = ['single', 'multiple', 'boolean'].includes(q.type);
   const lines = [`请解析这道题（第 ${number} 题）：讲清解题思路、${objective ? '每个选项为什么对或错' : '答案要点'}，以及容易出错的地方。`];
   if (result && objective && answerText) lines.push(`我的作答是 ${answerText}，${result.correct ? '答对了' : '答错了'}。`);
+  // 其他题型的作答可能很长：不贴进消息，服务端按 questionId 附上（ai-tools.mjs 的 attemptDetail）。
+  else if (result && !objective) lines.push('请结合我的作答，指出遗漏或错误的地方。');
   if (shuffleOptions && objective && q.options?.some(o => q.optionLabels?.[o.id] && q.optionLabels[o.id] !== o.id)) {
     lines.push(`我这里的选项顺序和原题不同（${q.options.map(o => `${q.optionLabels[o.id]}=原${o.id}`).join('、')}），讲解时请用我这里的字母。`);
   }
