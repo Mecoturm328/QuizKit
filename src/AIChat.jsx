@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import RichText from './RichText';
 import { Loader2, Quote, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from './api';
+import TextArea from './TextArea';
 
 // One thread per question bank: the user keeps asking as they move between the
 // bank's questions, and the server sends the bank's questions along as context.
@@ -209,7 +210,7 @@ export default function AIChat({
       </button>
     </div>}
     <div className="ai-chat-compose">
-      <textarea ref={inputRef} value={draft} rows={2} maxLength={quoted && quote ? MAX_MESSAGE - quote.prefix.length : MAX_MESSAGE} placeholder={quoted ? '就引用的这道题提问，Enter 发送，Shift+Enter 换行' : '就当前题目或整个题库提问，Enter 发送，Shift+Enter 换行'} disabled={sending} onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+      <TextArea ref={inputRef} value={draft} rows={2} maxLength={quoted && quote ? MAX_MESSAGE - quote.prefix.length : MAX_MESSAGE} placeholder={quoted ? '就引用的这道题提问，Enter 发送，Shift+Enter 换行' : '就当前题目或整个题库提问，Enter 发送，Shift+Enter 换行'} disabled={sending} onChange={e => setDraft(e.target.value)} onKeyDown={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void send();

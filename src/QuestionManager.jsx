@@ -5,6 +5,7 @@ import ReferenceContent from './ReferenceContent';
 import QuestionPrompt from './QuestionPrompt';
 import PromptImageEditor from './PromptImageEditor';
 import { questionSchema, isSubjective } from '../server/questions.mjs';
+import TextArea from './TextArea';
 import { newQuestion, addOption, removeOption, moveAnswer, connectAnswer, answerText } from './question-editor.mjs';
 export default function QuestionManager({
   bank,
@@ -302,7 +303,7 @@ function QuestionEditor({
         {['简单', '适中', '困难'].map(v => <option key={v}>{v}</option>)}
       </select></label>
     </div>
-    <label>题干<textarea required maxLength={10000} value={draft.prompt} onChange={e => field('prompt', e.target.value)} placeholder={draft.type === 'blank' ? '使用 ____ 标记空白，答案按空白出现顺序填写' : '请输入题目内容'} /></label>
+    <label>题干<TextArea required maxLength={10000} value={draft.prompt} onChange={e => field('prompt', e.target.value)} placeholder={draft.type === 'blank' ? '使用 ____ 标记空白，答案按空白出现顺序填写' : '请输入题目内容'} /></label>
     <PromptImageEditor question={draft} onChange={setDraft} disabled={busy} onBusyChange={setImagesBusy} />
     {!!draft.promptImages?.length && <details>
       <summary>预览图文题干</summary>
@@ -386,7 +387,7 @@ function QuestionEditor({
     <label>标签<input maxLength={60} value={draft.tag} onChange={e => field('tag', e.target.value)} placeholder="例如：数据库基础" /></label>
     <label>
       {isSubjective(draft.type) ? '参考答案与评分要点（必填）' : '题目解析'}
-      <textarea required={isSubjective(draft.type)} maxLength={20000} value={draft.explanation} onChange={e => field('explanation', e.target.value)} placeholder={isSubjective(draft.type) ? '填写完整参考答案和评分要点，供 AI 评分或自行评价' : '填写解题思路（选填）'} />
+      <TextArea required={isSubjective(draft.type)} maxLength={20000} value={draft.explanation} onChange={e => field('explanation', e.target.value)} placeholder={isSubjective(draft.type) ? '填写完整参考答案和评分要点，供 AI 评分或自行评价' : '填写解题思路（选填）'} />
     </label>
     <section className="editor-section"><h2>参考图（最多 4 张）</h2><p>查看解析时显示，支持 PNG、JPEG、WebP，每张最多 1.4 MB。</p><label>添加参考图<input type="file" accept="image/png,image/jpeg,image/webp" disabled={(draft.referenceImages || []).length >= 4} onChange={async e => {
               const file = e.target.files?.[0];

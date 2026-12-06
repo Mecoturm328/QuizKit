@@ -1,5 +1,5 @@
 QuizKit 覆盖更新包
-版本：V4.9.2 · AI 解析能看到你的作答（含此前更新）
+版本：V4.9.3 · Safari 和 iPhone 上输入框光标每行一样高（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
@@ -24,10 +24,10 @@ QuizKit 覆盖更新包
    就会把旧配置搬进 deploy/，并清掉这些旧副本。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.9.2-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.9.3-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.9.2-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.9.3-update.zip" -d .
 
 二、Docker 部署：用 deploy.py 部署和更新
 
@@ -175,6 +175,16 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 原来使用 pnpm dev 或 pnpm preview 的，继续使用相同命令；原来由服务管理器启动的，重启对应网站服务。不要对现有数据库运行 seed 或初始化命令。
 
 五、本次更新
+
+V4.9.3：
+- 在 Safari 和 iPhone、iPad 上（包括 iOS 版 Chrome、Edge），多行输入框里的光标原来
+  第一行矮、第二行起明显变高。现在每一行的光标都和文字一样高，和 Windows、安卓、电脑上
+  的 Chrome、Edge、Firefox 看起来一致。涉及作答框、AI 解析的提问框、题目编辑器和导入页
+  的所有多行输入框；行距和外观不变。
+- 其他浏览器继续使用浏览器自带的光标，行为完全不变。
+- 在 Safari 和 iPhone 上：选中文字时的选区底色和拖动把手照常显示；拖着文字经过输入框时
+  照常显示落点；点击行尾后面的空白或按 End 时，光标停在行尾。系统开启高对比度（强制配色）
+  时改回浏览器自带的光标。
 
 V4.9.2：
 - 练习时打开「AI 解析」直接打字提问（比如「我错在哪？」）或点「引用当前题目」，AI 现在

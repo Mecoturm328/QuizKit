@@ -1,6 +1,7 @@
 import React from 'react';
 import { Sparkles, Loader2, Upload, X } from 'lucide-react';
 import ReferenceContent from './ReferenceContent';
+import TextArea from './TextArea';
 import './subjective-grading.css';
 export function AIGradeResult({
   grading,
@@ -53,7 +54,7 @@ export default function SubjectiveAnswer({
 }) {
   const canGrade = Boolean(answer?.trim() || images.length);
   return <div className="subjective-answer">
-  <label>我的作答<textarea rows={6} maxLength={10000} value={answer || ''} disabled={Boolean(result) || busy} onChange={e => onAnswer(e.target.value)} placeholder={question.type === 'drawing' ? '上传画好的图，或完整写出图中的结点、连线、条件和表格内容…' : '写下你的答案或关键要点，AI 将对照参考答案评分…'} /></label>
+  <label>我的作答<TextArea rows={6} maxLength={10000} value={answer || ''} disabled={Boolean(result) || busy} onChange={e => onAnswer(e.target.value)} placeholder={question.type === 'drawing' ? '上传画好的图，或完整写出图中的结点、连线、条件和表格内容…' : '写下你的答案或关键要点，AI 将对照参考答案评分…'} /></label>
   {!result && <label className="answer-image-upload"><span><Upload size={16} />上传作答图片（最多 4 张）</span><input type="file" multiple accept="image/png,image/jpeg,image/webp" disabled={busy || images.length >= 4} onChange={e => {
         const files = [...e.target.files];
         e.target.value = '';

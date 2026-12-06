@@ -140,6 +140,28 @@ textarea  {
   line-height:1.7
 }
 
+/* 多行输入框的光标由 TextArea.jsx 画成输入框的一层背景（原生光标透明），每个平台每行一样高，
+   原因见 src/text-caret.mjs。data-caret 在 a/b 之间切换让闪烁从头开始：光标一动先亮着。 */
+textarea[data-caret=a]  {
+  animation:text-caret-blink-a 1.06s steps(1,end) infinite
+}
+
+textarea[data-caret=b]  {
+  animation:text-caret-blink-b 1.06s steps(1,end) infinite
+}
+
+@keyframes text-caret-blink-a  {
+  50%,100%  {
+    background-size:0 0
+  }
+}
+
+@keyframes text-caret-blink-b  {
+  50%,100%  {
+    background-size:0 0
+  }
+}
+
 label  {
   display:flex;
   flex-direction:column;
@@ -6437,6 +6459,9 @@ html:not(.view-transitions) .content  {
 
 @media(prefers-reduced-motion:reduce)  {
   .bank-menu,.bank-menu.closing,.modal,.modal-scrim,html:not(.view-transitions) .content  {
+    animation:none
+  }
+  textarea[data-caret=a],textarea[data-caret=b]  {
     animation:none
   }
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*)  {

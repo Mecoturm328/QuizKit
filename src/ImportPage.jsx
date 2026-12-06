@@ -5,6 +5,7 @@ import QuestionPrompt from './QuestionPrompt';
 import React, { useEffect, useRef, useState } from 'react';
 import ReferenceContent from './ReferenceContent';
 import { api, typeLabels } from './api';
+import TextArea from './TextArea';
 import { bankFileSchema, isSubjective, recordsSummary } from '../server/questions.mjs';
 export default function ImportPage({
   notify,
@@ -146,7 +147,7 @@ export default function ImportPage({
    <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.json" onChange={e => upload(e.target.files[0])} />
    <button className="primary" disabled={busy} onClick={() => fileRef.current.click()}>{busy ? <Loader2 size={17} className="spin" /> : <Upload size={17} />} {busy ? '正在读取文档…' : '选择文件'}</button>
    <small>PDF、DOCX、XLSX、CSV、TXT、Markdown、JSON · 最大 10 MB（导出的题库 JSON 最大 45 MB）</small>
- </div><div className="or-divider"><span />或者直接粘贴文字<span /></div><textarea className="paste-input" value={text} onChange={e => setText(e.target.value)} placeholder={'1.【单选题】以下哪个是关系型数据库？\nA. PostgreSQL\nB. Redis\n答案:A\n解析:PostgreSQL 是关系型数据库。\n\n2.【名词解释】解释软件工程。\n答案:参考定义与要点…'} /><div className="import-actions">
+ </div><div className="or-divider"><span />或者直接粘贴文字<span /></div><TextArea className="paste-input" value={text} onChange={e => setText(e.target.value)} placeholder={'1.【单选题】以下哪个是关系型数据库？\nA. PostgreSQL\nB. Redis\n答案:A\n解析:PostgreSQL 是关系型数据库。\n\n2.【名词解释】解释软件工程。\n答案:参考定义与要点…'} /><div className="import-actions">
           <span>固定格式直接识别，无需 AI；只有主动选择 AI 时才发送给模型。</span>
           <button className="secondary" disabled={busy || text.trim().length < 8} onClick={parseText}>直接识别 <ArrowRight size={16} /></button>
         </div></section><aside>
@@ -173,7 +174,7 @@ export default function ImportPage({
    </div>
    <p className="muted-text">先尝试按规则直接识别。每题从连续题号开始，选项各占一行，使用答案:与解析:。规则解析有歧义会停止，不会悄悄跳过题目；复杂格式可自行选择 AI 整理。</p>
    {ruleNotice && <div className="notice-banner" role="status">{ruleNotice}</div>}
-   <textarea className="extracted-text" value={text} onChange={e => setText(e.target.value)} maxLength={80000} />
+   <TextArea className="extracted-text" value={text} onChange={e => setText(e.target.value)} maxLength={80000} />
    {!config?.configured && <div className="notice-banner">
      <KeyRound size={18} />
      <span>直接识别不需要 AI 配置。如要使用 AI 整理，可先配置模型服务。</span>
@@ -219,7 +220,7 @@ export default function ImportPage({
                   } : old)
                 })}>
               {['definition', 'short', 'drawing'].map(t => <option key={t} value={t}>{typeLabels[t]}</option>)}
-            </select></label>}<label>题干<textarea value={q.prompt} onChange={e => setDraft({
+            </select></label>}<label>题干<TextArea value={q.prompt} onChange={e => setDraft({
                   ...draft,
                   questions: draft.questions.map((old, j) => j === i ? {
                     ...old,
@@ -245,7 +246,7 @@ export default function ImportPage({
                     notify('答案不是有效 JSON，请修改后保存', 'error');
                     e.target.value = JSON.stringify(q.answer);
                   }
-                }} /></label>}<label>{isSubjective(q.type) ? '参考答案与自评要点' : '解析'}<textarea value={q.explanation || ''} onChange={e => setDraft({
+                }} /></label>}<label>{isSubjective(q.type) ? '参考答案与自评要点' : '解析'}<TextArea value={q.explanation || ''} onChange={e => setDraft({
                   ...draft,
                   questions: draft.questions.map((old, j) => j === i ? {
                     ...old,
@@ -260,7 +261,7 @@ export default function ImportPage({
                 <button className="secondary" disabled={busy} onClick={() => setPhase('upload')}>重新选择</button>
                 <button className="primary" disabled={busy || !draft.name.trim() || !draft.questions.length} onClick={save}>{busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}确认导入 {draft.questions.length} 道题</button>
               </div></section>}
- {editRaw && <Modal title="编辑完整题目数据" onClose={() => setEditRaw(false)}><p>可以修改题型、选项、连线右侧内容及答案。保存入库时会校验所有题目。</p><textarea className="json-editor" spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)} /><div className="modal-actions"><button className="secondary" onClick={() => setEditRaw(false)}>取消</button><button className="primary" onClick={() => {
+ {editRaw && <Modal title="编辑完整题目数据" onClose={() => setEditRaw(false)}><p>可以修改题型、选项、连线右侧内容及答案。保存入库时会校验所有题目。</p><TextArea className="json-editor" spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)} /><div className="modal-actions"><button className="secondary" onClick={() => setEditRaw(false)}>取消</button><button className="primary" onClick={() => {
           try {
             const parsed = bankFileSchema.parse(JSON.parse(raw));
             setDraft(parsed);
