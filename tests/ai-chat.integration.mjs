@@ -7,8 +7,9 @@ const origin = process.env.TEST_ORIGIN || 'http://127.0.0.1:3001';
 const users = [];
 async function client(username) {
   let cookie = '';
-  async function request(path, body, method) {
+  async function request(path, body, method, signal) {
     const res = await fetch(origin + '/api' + path, {
+      signal,
       method: method || (body ? 'POST' : 'GET'),
       headers: {
         'X-Requested-With': 'clarity',
@@ -442,6 +443,107 @@ test('AI 答疑：看得到练习界面上正显示的作答，乱序时用界�
     assert.doesNotMatch(system(), /UDP/);
     assert.match(system(), /还没有提交这道题的作答/);
   } finally {
+    model.close();
+  }
+});
+test('AI 答疑：修改提问后重新生成，替换那条提问和之后的对话；找不到那条时 409', async () => {
+  let count = 0;
+  const model = await fakeModel(() => text('回答' + ++count));
+  try {
+    const a = await client('chatedit' + Date.now());
+    await a('/ai/config', {
+      baseUrl: model.url,
+      model: 'local-test',
+      maxTokens: 2048,
+      temperature: 0.3
+    }, 'PUT');
+    const bank = (await a('/banks')).data.find(x => x.name === '计算机基础');
+    const ask = (message, extra = {}) => a('/ai/chat', {
+      bankId: bank.id,
+      message,
+      ...extra
+    });
+    await ask('第一问');
+    const two = (await ask('第二问')).data.messages;
+    assert.deepEqual(two.map(m => m.content), ['第一问', '回答1', '第二问', '回答2']);
+
+    // 改第二问：第一轮留着，第二轮换掉；发给模型的历史只到第一轮。
+    // 别的页面在这之后又加了一轮：修改按看到的那段对话来，拒绝而不是把新的一轮一起删掉。
+    const stale = await ask('改过的第二问', {
+      editAt: two[0].at,
+      lastAt: two[1].at
+    });
+    assert.equal(stale.status, 409);
+    assert.match(stale.data.error, /别的页面或设备/);
+    assert.equal(model.seen.length, 2, '拒绝时不调用模型');
+    const edited = await ask('改过的第二问', {
+      editAt: two[2].at,
+      lastAt: two[3].at,
+      clientId: '11111111-1111-4111-8111-111111111111'
+    });
+    assert.equal(edited.data.messages[2].clientId, '11111111-1111-4111-8111-111111111111', '停止后靠它认出这一次是否存下');
+    assert.equal(edited.status, 200);
+    assert.deepEqual(edited.data.messages.map(m => m.content), ['第一问', '回答1', '改过的第二问', '回答3']);
+    const sent = model.seen.at(-1).messages.filter(m => m.role !== 'system').map(m => m.content);
+    assert.deepEqual(sent, ['第一问', '回答1', '改过的第二问'], '被替换的提问和回答不再发给模型');
+
+    // 改第一问：之后的全部换掉。
+    const first = await ask('改过的第一问', {
+      editAt: edited.data.messages[0].at,
+      lastAt: edited.data.messages[3].at
+    });
+    assert.deepEqual(first.data.messages.map(m => m.content), ['改过的第一问', '回答4']);
+    assert.deepEqual(model.seen.at(-1).messages.filter(m => m.role !== 'system').map(m => m.content), ['改过的第一问']);
+
+    // 那条已经不在了（被替换、清空过）：不动对话。
+    const gone = await ask('再改', {
+      editAt: two[2].at,
+      lastAt: first.data.messages[1].at
+    });
+    assert.equal(gone.status, 409);
+    assert.equal(model.seen.length, 4, '找不到要改的提问时不调用模型');
+    assert.deepEqual((await a('/ai/chat/' + bank.id)).data.messages.map(m => m.content), ['改过的第一问', '回答4']);
+  } finally {
+    model.close();
+  }
+});
+test('AI 答疑：停止生成时断开模型请求，这一轮不保存', async () => {
+  let reached;
+  const arrived = new Promise(resolve => reached = resolve);
+  let closed;
+  const upstreamClosed = new Promise(resolve => closed = resolve);
+  // 模型一直不回答，直到连接被断开。
+  const model = http.createServer((req, res) => {
+    req.resume();
+    res.on('close', closed);
+    reached();
+  });
+  model.listen(0, '127.0.0.1');
+  await once(model, 'listening');
+  try {
+    const a = await client('chatstop' + Date.now());
+    await a('/ai/config', {
+      baseUrl: `http://127.0.0.1:${model.address().port}/v1`,
+      model: 'local-test',
+      maxTokens: 2048,
+      temperature: 0.3
+    }, 'PUT');
+    const bank = (await a('/banks')).data.find(x => x.name === '计算机基础');
+    const stop = new AbortController();
+    const pending = a('/ai/chat', {
+      bankId: bank.id,
+      message: '不想等了'
+    }, 'POST', stop.signal);
+    await arrived;
+    stop.abort();
+    await assert.rejects(pending, error => error.name === 'AbortError');
+    await upstreamClosed;
+    // 服务端处理完中止（写库之前就放弃）后再读。
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.deepEqual((await a('/ai/chat/' + bank.id)).data.messages, [], '停止的提问不进对话');
+    assert.deepEqual((await a('/ai/chat/' + bank.id + '?settled')).data.messages, [], '停止后的重新读取同样没有');
+  } finally {
+    model.closeAllConnections();
     model.close();
   }
 });

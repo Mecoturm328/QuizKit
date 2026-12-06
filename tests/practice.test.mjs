@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest, quoteRequest } from '../src/practice-utils.mjs';
+import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest, quoteRequest, removedNotice } from '../src/practice-utils.mjs';
 import { grade } from '../server/questions.mjs';
 import { seedBanks } from '../server/seed.mjs';
 test('随机排列不修改原数据，不丢失或重复项目', () => {
@@ -213,4 +213,11 @@ test('quoteRequest：只引用题号和题干开头，跳过代码和【图N】�
   }, {
     number: 2
   }).prefix, '关于第 2 题：', '题干只有代码时只写题号');
+});
+test('连续答对达到目标：错题集包含收藏题目且这题已收藏时，不说「移出错题集」', () => {
+  assert.equal(removedNotice(false, false), '已达到连续答对目标，自动移出错题集。');
+  assert.equal(removedNotice(true, false), '已达到连续答对目标，自动移出错题集。');
+  assert.equal(removedNotice(false, true), '已达到连续答对目标，自动移出错题集。');
+  assert.match(removedNotice(true, true), /仍留在错题集里/);
+  assert.doesNotMatch(removedNotice(true, true), /移出错题集/);
 });

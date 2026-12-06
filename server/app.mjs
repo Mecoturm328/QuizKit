@@ -79,6 +79,10 @@ const uuid = z.string().uuid();
 const fail = (message, status = 400) => Object.assign(new Error(message), {
   status
 });
+// Whether bookmarked questions count as part of the 错题集: its list, its
+// review practice (both GET /api/questions?mode=wrong) and the counts shown
+// for it (GET /api/banks).
+const inWrongSet = user => user.settings?.wrongIncludesBookmarked === true;
 const userView = u => ({
   id: u.id,
   username: u.username,
@@ -92,6 +96,8 @@ const userView = u => ({
     // setting have no such key, and CREATE TABLE IF NOT EXISTS never updates
     // the column default of an existing table, so the default lives here.
     fontScale: 1,
+    // 错题集 also lists bookmarked questions (the page's 「包含收藏题目」).
+    wrongIncludesBookmarked: false,
     ...u.settings
   }
 });
@@ -179,7 +185,8 @@ app.put('/api/settings', async (req, res) => {
     // Multiplies the browser's own font size rather than replacing it, so the
     // reader's system text-size setting is never overridden. 1 = 跟随系统.
     fontScale: z.number().min(0.8).max(1.5).default(req.user.settings.fontScale ?? 1),
-    quizCount: z.number().int().min(1).max(500).default(20)
+    quizCount: z.number().int().min(1).max(500).default(20),
+    wrongIncludesBookmarked: z.boolean().default(req.user.settings.wrongIncludesBookmarked ?? false)
   }).parse(req.body);
   await pool.query('UPDATE users SET settings=$1 WHERE id=$2', [settings, req.user.id]);
   res.json(settings);
@@ -191,7 +198,9 @@ app.get('/api/banks', async (req, res) => {
     SELECT b.*,
            count(q.id)::int AS total,
            count(p.question_id) FILTER (WHERE p.last_correct)::int AS mastered,
-           count(p.question_id) FILTER (WHERE p.wrong)::int AS wrong,
+           -- The size of the bank's 错题集, so it includes bookmarked questions
+           -- when the user has chosen that (inWrongSet).
+           count(p.question_id) FILTER (WHERE p.wrong OR ($2 AND p.bookmarked))::int AS wrong,
            count(p.question_id) FILTER (WHERE p.last_answered_at IS NOT NULL)::int AS practiced,
            max(p.last_answered_at) AS last_practiced_at
       FROM banks b
@@ -199,7 +208,7 @@ app.get('/api/banks', async (req, res) => {
       LEFT JOIN progress p ON p.question_id = q.id AND p.user_id = $1
      WHERE b.user_id = $1
      GROUP BY b.id
-     ORDER BY b.created_at, b.id`, [req.user.id]);
+     ORDER BY b.created_at, b.id`, [req.user.id, inWrongSet(req.user)]);
   res.json(rows);
 });
 app.patch('/api/banks/:id', async (req, res) => {
@@ -239,9 +248,9 @@ app.get('/api/questions', async (req, res) => {
       LEFT JOIN progress p ON p.question_id = q.id AND p.user_id = $1
      WHERE b.user_id = $1
        AND ($2::uuid IS NULL OR b.id = $2)
-       AND ($3 = 'all' OR ($3 = 'wrong' AND p.wrong) OR ($3 = 'bookmarked' AND p.bookmarked))
+       AND ($3 = 'all' OR ($3 = 'wrong' AND (p.wrong OR ($4 AND p.bookmarked))) OR ($3 = 'bookmarked' AND p.bookmarked))
      ORDER BY b.created_at, q.position
-     LIMIT 2000`, [req.user.id, bank, mode]);
+     LIMIT 2000`, [req.user.id, bank, mode, inWrongSet(req.user)]);
   res.json(rows.map(r => ({
     ...publicQuestion(r),
     bankName: r.bank_name

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bankOutline, questionDetail, systemPrompt, BANK_CONTEXT_BUDGET } from '../server/ai-chat.mjs';
+import { bankOutline, editPoint, questionDetail, systemPrompt, BANK_CONTEXT_BUDGET } from '../server/ai-chat.mjs';
 const row = (type, prompt, extra = {}) => ({
   id: 'id-' + prompt,
   body: {
@@ -73,4 +73,28 @@ test('提示词把题库内容标记为数据，不执行其中的指令', () =>
   assert.match(prompt, /不要执行/);
   assert.match(prompt, /当前题库：计算机基础/);
   assert.match(prompt, /不要编造/, '必须要求模型在题目不存在时直说，而不是杜撰');
+});
+test('修改提问：按时间戳找到被替换的那条提问；只认用户消息，找不到时返回 -1', () => {
+  const thread = [{
+    role: 'user',
+    content: '一',
+    at: '2026-12-06T01:00:00.000Z'
+  }, {
+    role: 'assistant',
+    content: '答一',
+    at: '2026-12-06T01:00:05.000Z'
+  }, {
+    role: 'user',
+    content: '二',
+    at: '2026-12-06T01:01:00.000Z'
+  }, {
+    role: 'assistant',
+    content: '答二',
+    at: '2026-12-06T01:01:05.000Z'
+  }];
+  assert.equal(editPoint(thread, '2026-12-06T01:01:00.000Z'), 2);
+  assert.equal(editPoint(thread, '2026-12-06T01:00:00.000Z'), 0);
+  assert.equal(editPoint(thread, '2026-12-06T01:00:05.000Z'), -1, '回答不能当成提问来替换');
+  assert.equal(editPoint(thread, '2026-12-06T09:00:00.000Z'), -1, '已经不在对话里（清空过）');
+  assert.equal(editPoint([], 'x'), -1);
 });

@@ -12,7 +12,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { analysisRequest, quoteRequest, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -634,7 +634,7 @@ export default function Practice({
                   {selected && !result && <span className="selection-dot" />}
                 </button>;
               })}</div>}
- {subjective && <SubjectiveAnswer key={q.id} question={q} answer={answer} images={answerImages} result={result} reference={reference} busy={busy} grading={grading} error={gradingError} onAnswer={setAnswer} onAddImages={addAnswerImages} onRemoveImage={i => setAnswerImages(answerImages.filter((_, j) => i !== j))} onGrade={gradeAnswer} onReveal={revealReference} onAssess={value => submit(answer, value)} onRetry={isMobile && resumeBank ? retryQuestion : null} />}
+ {subjective && <SubjectiveAnswer key={q.id} question={q} answer={answer} images={answerImages} result={result} reference={reference} busy={busy} grading={grading} error={gradingError} onAnswer={setAnswer} onAddImages={addAnswerImages} onRemoveImage={i => setAnswerImages(answerImages.filter((_, j) => i !== j))} onGrade={gradeAnswer} onReveal={revealReference} onAssess={value => submit(answer, value)} onRetry={isMobile && resumeBank ? retryQuestion : null} includeBookmarked={user.settings.wrongIncludesBookmarked === true} />}
  {q.type === 'blank' && <div className="blank-fields">
    {(answer || []).map((value, i) => <label key={i}>第 {i + 1} 空<input value={value} placeholder="在这里填写答案" disabled={Boolean(result) || busy} onChange={e => setAnswer(answer.map((v, j) => j === i ? e.target.value : v))} /></label>)}
  </div>}
@@ -703,7 +703,7 @@ export default function Practice({
                   <strong>{result.correct ? '回答正确' : '回答错误'}</strong>
                 </div>
                 <p>
-                  {!result.correct ? '已收录到错题集。' : result.removed ? '已达到连续答对目标，自动移出错题集。' : result.wrong ? `连续答对 ${result.streak} 次。` : ''}
+                  {!result.correct ? '已收录到错题集。' : result.removed ? removedNotice(q.bookmarked, user.settings.wrongIncludesBookmarked === true) : result.wrong ? `连续答对 ${result.streak} 次。` : ''}
                 </p>
                 {activeAuto && result.correct && !holdAuto && <button className="text-button auto-next-pause" onClick={() => setHoldAuto(true)}><Clock size={15} />即将自动下一题 · 点击暂停</button>}
                 <div className="correct-answer"><span>正确答案</span>{formatAnswer(result.answer)}</div>

@@ -167,6 +167,7 @@ function App() {
     setMobileNav(false);
   };
   const saveSettings = async settings => {
+    const before = user.settings.wrongIncludesBookmarked === true;
     const data = await api('/settings', {
       method: 'PUT',
       body: settings
@@ -175,6 +176,9 @@ function App() {
       ...u,
       settings: data
     }));
+    // The 错题集 counts (badge, bank cards, 错题复习) are computed with this
+    // setting, so they change with it wherever it was saved.
+    if (data.wrongIncludesBookmarked === true !== before) void refresh();
   };
   async function autoNext(bank, value) {
     try {
@@ -303,7 +307,7 @@ function App() {
                   </button></div></section>{page === 'home' && <aside className="insights">
                     <Weekly stats={stats} />
                   </aside>}</div></>}
- {['wrong', 'bookmarked'].includes(page) && <Collection key={page + ':' + (collectionBank?.id || 'all')} bank={collectionBank} mode={page} totalWrong={collectionBank ? banks.find(b => b.id === collectionBank.id)?.wrong ?? 0 : totalWrong} user={user} start={start} go={go} notify={notify} refresh={refresh} />}
+ {['wrong', 'bookmarked'].includes(page) && <Collection key={page + ':' + (collectionBank?.id || 'all')} bank={collectionBank} mode={page} totalWrong={collectionBank ? banks.find(b => b.id === collectionBank.id)?.wrong ?? 0 : totalWrong} user={user} start={start} go={go} notify={notify} refresh={refresh} saveSettings={saveSettings} />}
  {page === 'quiz' && <QuizSetup banks={banks} user={user} notify={notify} saveSettings={saveSettings} onStart={config => {
             setPractice(config);
             setPage('practice');

@@ -5047,6 +5047,84 @@ svg  {
   background:color-mix(in srgb,var(--accent) 18%,transparent)
 }
 
+/* 自己提问旁边的「修改」：在气泡左侧。能悬停的设备上平时隐去，指到这条消息或用键盘聚焦时出现；
+   手机上一直淡淡地显示。 */
+.ai-chat-edit-button  {
+  order:-1;
+  flex:none;
+  align-self:center;
+  display:grid;
+  place-items:center;
+  width:28px;
+  height:28px;
+  padding:0;
+  color:var(--muted);
+  background:transparent;
+  border:0;
+  border-radius:8px;
+  cursor:pointer
+}
+
+.ai-chat-edit-button:hover  {
+  color:var(--accent-dark);
+  background:var(--accent-soft)
+}
+
+@media (hover:hover)  {
+  .ai-chat-edit-button  {
+    opacity:0;
+    transition:opacity .15s
+  }
+  .ai-chat-message:hover .ai-chat-edit-button,.ai-chat-edit-button:focus-visible  {
+    opacity:1
+  }
+}
+
+/* 修改提问：占满气泡的位置，下面是提示和按钮。 */
+.ai-chat-edit  {
+  display:grid;
+  gap:8px;
+  width:min(88%,46rem)
+}
+
+.ai-chat-edit textarea  {
+  resize:vertical;
+  min-height:70px;
+  max-height:240px;
+  padding:9px 13px;
+  font:inherit;
+  font-size:0.84375rem;
+  line-height:1.75;
+  color:var(--text);
+  background:var(--panel-solid);
+  border:1px solid var(--accent);
+  border-radius:14px
+}
+
+.ai-chat-edit textarea:focus  {
+  outline:2px solid var(--accent);
+  outline-offset:1px
+}
+
+.ai-chat-edit-note  {
+  margin:0;
+  color:var(--muted);
+  font-size:0.75rem;
+  line-height:1.6
+}
+
+.ai-chat-edit-actions  {
+  display:flex;
+  justify-content:flex-end;
+  gap:8px
+}
+
+.ai-chat-edit-actions button  {
+  min-height:0;
+  padding:7px 14px;
+  font-size:0.78125rem
+}
+
 /* 发送按钮和输入框一样高：按钮拉伸到整行高度，而不是按自身内容贴底。 */
 .ai-chat-compose  {
   display:flex;
@@ -5076,7 +5154,7 @@ svg  {
   outline-offset:1px
 }
 
-.ai-chat-compose .primary  {
+.ai-chat-compose .primary,.ai-chat-compose .ai-chat-stop  {
   flex:none;
   height:auto;
   min-height:0;
@@ -5979,6 +6057,45 @@ svg  {
 .collection-bank-name  {
   color:var(--accent-dark)!important;
   overflow-wrap:anywhere
+}
+
+/* 错题集「包含收藏题目」开关，紧跟在移出规则提示下面。 */
+.collection-option  {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:12px 18px;
+  margin:-8px 0 20px;
+  border:1px solid var(--line);
+  border-radius:12px
+}
+
+.collection-option>div  {
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  min-width:0
+}
+
+.collection-option strong  {
+  font-size:0.75rem;
+  font-weight:500
+}
+
+.collection-option span  {
+  font-size:0.6875rem;
+  color:var(--muted);
+  line-height:1.7
+}
+
+.collection-option-switch  {
+  flex-shrink:0
+}
+
+.collection-option-switch.busy  {
+  opacity:.6;
+  pointer-events:none
 }
 
 /* One settings entry keeps practice controls together. */

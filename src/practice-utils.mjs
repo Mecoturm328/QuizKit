@@ -131,3 +131,11 @@ export function quoteRequest(q, {
     prefix: excerpt ? `关于第 ${number} 题（${excerpt}）：` : `关于第 ${number} 题：`
   };
 }
+
+/**
+ * 连续答对达到目标时的提示。错题集设成包含收藏题目时，收藏过的题不再算错题，但还留在
+ * 错题集里，不能说「移出错题集」。
+ */
+export function removedNotice(bookmarked, includeBookmarked) {
+  return bookmarked && includeBookmarked ? '已达到连续答对目标，不再算错题；因为已收藏，仍留在错题集里。' : '已达到连续答对目标，自动移出错题集。';
+}

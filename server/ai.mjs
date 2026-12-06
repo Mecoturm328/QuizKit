@@ -47,7 +47,8 @@ export async function aiClient(userId) {
       json = false,
       temperature,
       tools,
-      toolChoice
+      toolChoice,
+      signal
     } = {}) {
       const body = JSON.stringify({
         model: config.model,
@@ -65,7 +66,8 @@ export async function aiClient(userId) {
         } : {})
       });
       const data = await postAIJson(url, address, body, {
-        apiKey
+        apiKey,
+        signal
       });
       return {
         ...readCompletion(data),

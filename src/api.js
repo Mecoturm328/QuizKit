@@ -12,9 +12,14 @@ export async function api(path, options = {}) {
     },
     body: options.body ? isForm ? options.body : JSON.stringify(options.body) : undefined
   });
-  const data = await response.json().catch(() => ({
-    error: '服务返回异常，请检查网站是否已启动'
-  }));
+  const data = await response.json().catch(error => {
+    // Stopped while the body was arriving (「停止生成」): that is an abort,
+    // not a malformed reply.
+    if (options.signal?.aborted) throw error;
+    return {
+      error: '服务返回异常，请检查网站是否已启动'
+    };
+  });
   if (!response.ok) {
     const e = new Error(data.error || '请求失败');
     e.status = response.status;

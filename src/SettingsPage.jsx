@@ -5,7 +5,7 @@ import useInstallPrompt from './useInstallPrompt';
 import { useEffect, useState } from 'react';
 // 「学习与错题」是延迟保存的表单，这些字段由它自己掌握，外部变化不得覆盖用户
 // 正在输入的内容。
-const FORM_KEYS = ['removeAfter', 'dailyGoal', 'quizCount', 'shuffleOptions', 'confirmBeforeSubmit'];
+const FORM_KEYS = ['removeAfter', 'dailyGoal', 'quizCount', 'shuffleOptions', 'confirmBeforeSubmit', 'wrongIncludesBookmarked'];
 export default function SettingsPage({
   user,
   saveSettings,
@@ -130,6 +130,12 @@ export default function SettingsPage({
             })}>
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].map(n => <option key={n} value={n}>{n ? `连续答对 ${n} 次` : '不自动移出'}</option>)}
         </select></div><div className="setting-row"><div>
+              <strong>错题集包含收藏题目</strong>
+              <p>收藏过的题也列进错题集，错题复习时一起练；取消收藏后移出。</p>
+            </div><Toggle label="错题集包含收藏题目" value={Boolean(prefs.wrongIncludesBookmarked)} onChange={v => setPrefs({
+              ...prefs,
+              wrongIncludesBookmarked: v
+            })} /></div><div className="setting-row"><div>
               <strong>每日练习目标</strong>
               <p>设置每日目标题量。</p>
             </div><div className="input-unit"><input aria-label="每日练习目标" type="number" min="1" max="500" value={prefs.dailyGoal} onChange={e => setPrefs({

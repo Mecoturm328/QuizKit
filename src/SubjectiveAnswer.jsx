@@ -3,9 +3,11 @@ import { Sparkles, Loader2, Upload, X } from 'lucide-react';
 import ReferenceContent from './ReferenceContent';
 import TextArea from './TextArea';
 import './subjective-grading.css';
+import { removedNotice } from './practice-utils.mjs';
 export function AIGradeResult({
   grading,
-  result
+  result,
+  removedText = removedNotice(false, false)
 }) {
   if (!grading) return null;
   return <section className="ai-grade-result" aria-label="AI 评分结果">
@@ -17,7 +19,7 @@ export function AIGradeResult({
       <b>{result.correct ? '已达到掌握标准' : '需复习'}</b>
     </div>
     <p>{grading.summary}</p>
-    <p className="muted-text">{grading.threshold} 分及以上计为已掌握。{result.removed ? '已达到连续答对目标，自动移出错题集。' : result.wrong ? '本题仍在错题集中，可继续巩固。' : ''}</p>
+    <p className="muted-text">{grading.threshold} 分及以上计为已掌握。{result.removed ? removedText : result.wrong ? '本题仍在错题集中，可继续巩固。' : ''}</p>
     <ul className="grading-criteria">
       {grading.criteria.map((c, i) => <li key={i}>
         <div><strong>{c.criterion}</strong><b>{c.score} / {c.maxScore}</b></div>
@@ -50,7 +52,8 @@ export default function SubjectiveAnswer({
   onGrade,
   onReveal,
   onAssess,
-  onRetry
+  onRetry,
+  includeBookmarked = false
 }) {
   const canGrade = Boolean(answer?.trim() || images.length);
   return <div className="subjective-answer">
@@ -83,7 +86,7 @@ export default function SubjectiveAnswer({
     <button className="secondary" disabled={busy} onClick={() => onAssess(false)}>需复习 · 加入错题</button>
     <button className="primary" disabled={busy} onClick={() => onAssess(true)}>已掌握</button>
   </div></>}
-  {result && (result.aiGrading ? <AIGradeResult grading={result.aiGrading} result={result} /> : <p role="status" className="self-assessment-result">自评：{result.correct ? '已掌握' : '需复习 · 已加入错题集'}</p>)}
+  {result && (result.aiGrading ? <AIGradeResult grading={result.aiGrading} result={result} removedText={removedNotice(question.bookmarked, includeBookmarked)} /> : <p role="status" className="self-assessment-result">自评：{result.correct ? '已掌握' : '需复习 · 已加入错题集'}</p>)}
   {result && onRetry && <button className="secondary" disabled={busy} onClick={onRetry}>重新作答</button>}
  </div>;
 }
