@@ -163,6 +163,7 @@ export default function ImportPage({
             <h4>已经有标准题库？</h4>
             <p>JSON、标准表头 CSV / Excel 直接导入。Word / 文本使用连续题号、逐行选项、答案:、解析:；Word 题干可直接插入图片（建议使用“与文字在一行”），每题最多 8 张题干图、4 张参考图；主观题可加【名词解释】【简答题】【画图题】标记。</p>
             <a className="text-button" href="/examples/template.json" download><Download size={15} />下载 JSON 模板</a>
+            <a className="text-button" href="/examples/template-full.json" download title="演示全部可选字段：标签、难度、代码框、题干图片、参考图、填空别名等，每题解析里写明了规则"><Download size={15} />下载完整 JSON 模板</a>
             <a className="text-button" href="/examples/template.csv" download><Download size={15} />下载 CSV 模板</a>
             <p className="small-note">PDF 需包含可提取文字；扫描件请先 OCR。旧版 DOC / XLS 请另存为 DOCX / XLSX。</p>
           </div>

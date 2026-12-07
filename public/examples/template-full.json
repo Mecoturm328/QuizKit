@@ -1,0 +1,265 @@
+{
+  "name": "JSON 完整导入模板",
+  "description": "演示全部题型和可选字段：标签、难度、多行解析、代码框、题干图片和参考图。必填只有 name 和 questions；description 可省略（最多 400 字）。每份最多 500 题。",
+  "questions": [
+    {
+      "type": "single",
+      "prompt": "（最简写法）单选题至少要有哪些字段？",
+      "options": [
+        {
+          "id": "A",
+          "text": "type、prompt、options、answer"
+        },
+        {
+          "id": "B",
+          "text": "只要 prompt"
+        },
+        {
+          "id": "C",
+          "text": "必须填写全部字段"
+        },
+        {
+          "id": "D",
+          "text": "type 和 explanation"
+        }
+      ],
+      "answer": "A"
+    },
+    {
+      "type": "single",
+      "prompt": "下面这段 Java 代码的输出是什么？\n\n```java\npublic class Main {\n    public static void main(String[] args) {\n        int x = 5;\n        System.out.println(x++ + ++x);\n    }\n}\n```",
+      "options": [
+        {
+          "id": "A",
+          "text": "10"
+        },
+        {
+          "id": "B",
+          "text": "11"
+        },
+        {
+          "id": "C",
+          "text": "12"
+        },
+        {
+          "id": "D",
+          "text": "13"
+        }
+      ],
+      "answer": "C",
+      "explanation": "x++ 先取 5 再自增为 6，++x 先自增为 7 再取 7，所以输出 5 + 7 = 12。\n\n这一题演示全部可选字段：\n- tag：标签，最多 60 字，不写时为「未分类」。\n- difficulty：只能是「简单」「适中」「困难」，不写时为「适中」。\n- explanation：解析，最多 20000 字，可以换行（JSON 里写 \\n），也可以放代码框。\n\n代码框写法：单独一行 ``` 加语言名开头，单独一行 ``` 结尾。题干和解析里都可以用，选项里不支持。",
+      "tag": "Java 基础",
+      "difficulty": "困难"
+    },
+    {
+      "type": "single",
+      "prompt": "下图是一棵二叉树：\n【图1】\n它的叶子节点一共有几个？",
+      "promptImages": [
+        {
+          "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAABkCAIAAACgkY1KAAAB9klEQVR42u3dS27CMBQF0LewSp12CWym+63EqCugjFAnSCEf8j7nKkNiBb8TWwrGiZvIk4QuEDgEDoFD4Dgkn9+XdQcccMAxHsfP73X5AQcccMABBxxwwAEHHHDAAQcccMABBxxwwAEHHHDAAQcccMABx/E4Pr4ucHTOvcCr13Pczx3lI6bJ2I5jjo8YxWJ7afdqB45uMqb5iDkySjQLR3kZQ3xEexaHFq/3FBNk8DEIxymlaukjyOCjP44Mw3uzKSbI4KMzjoTF6OEjyOCjIY78A3j1KSbIcJ2tcJTr7qI+ggyX3QFH9Sm83PW/FceW/ZZ6PD/4/y3y7z5VA0ezJ9NwPMWxbtl3s9+0Hjgy/0OiDI5bu8BRrDv0BhxwwAEHHHDAAQcccMABBxxwwAEHHHDAAYfegAMOOOAog8PL1ar0Bhxw5MDxyJLFO9O27kuYOEvGQhx8DMLxUsn5mIjjuM9LVRwrRgKDxwgcq8vMxxQc7z9XsuPYePcbPPrjOLcFyYhj3x3p1awPjiN2pFe2VjhytiZn4tj9Xjd4NMHhXRZwnDAFwFEbhxedwHFa8fhIhCPPsiXLyeCAoxqODEulLWGHAw444IADDjjggAMOOOCAAw6BQ+CAAw444IADDjjggAMOOAbisJ4DDjjkFRwChwgcAodsyR8IvCUWfIZzYgAAAABJRU5ErkJggg==",
+          "alt": "一棵有五个节点的二叉树"
+        }
+      ],
+      "options": [
+        {
+          "id": "A",
+          "text": "2"
+        },
+        {
+          "id": "B",
+          "text": "3"
+        },
+        {
+          "id": "C",
+          "text": "4"
+        },
+        {
+          "id": "D",
+          "text": "5"
+        }
+      ],
+      "answer": "B",
+      "explanation": "左子树下有两个叶子，右边的子节点本身也是叶子，一共 3 个。\n\n题干图片写在 promptImages 里：每题最多 8 张，src 是 PNG、JPEG 或 WebP 的 base64（data:image/png;base64,…），alt 是图片说明。题干里写【图1】【图2】…决定图片插在文字的哪个位置，标记最好单独占一行（图片会把一句话从中间断开）；没有写标记的图片显示在题干末尾。写了标记却没有对应图片，整份文件会导入失败。",
+      "tag": "数据结构",
+      "difficulty": "简单"
+    },
+    {
+      "type": "multiple",
+      "prompt": "运行下面的 Python 代码后，哪些说法是正确的？\n\n```python\nnums = [3, 1, 2]\nsorted_nums = sorted(nums)\nnums.sort(reverse=True)\n```",
+      "options": [
+        {
+          "id": "A",
+          "text": "sorted_nums 是 [1, 2, 3]"
+        },
+        {
+          "id": "B",
+          "text": "nums 是 [3, 2, 1]"
+        },
+        {
+          "id": "C",
+          "text": "sorted() 会修改原列表"
+        },
+        {
+          "id": "D",
+          "text": "list.sort() 返回 None"
+        }
+      ],
+      "answer": [
+        "A",
+        "B",
+        "D"
+      ],
+      "explanation": "sorted() 返回新列表、不改原列表；list.sort() 原地排序、返回 None。\n\n多选题的 answer 是选项 id 的数组，不能重复，至少一个。",
+      "tag": "Python",
+      "difficulty": "适中"
+    },
+    {
+      "type": "boolean",
+      "prompt": "在 JavaScript 中，typeof null 的结果是 \"object\"。",
+      "options": [
+        {
+          "id": "A",
+          "text": "正确"
+        },
+        {
+          "id": "B",
+          "text": "错误"
+        }
+      ],
+      "answer": "A",
+      "explanation": "这是 JavaScript 早期实现遗留下来的行为。\n\n判断题必须恰好两个选项，answer 是其中一个的 id。",
+      "tag": "JavaScript",
+      "difficulty": "简单"
+    },
+    {
+      "type": "blank",
+      "prompt": "HTTP 默认使用 ____ 端口，HTTPS 默认使用 ____ 端口；负责把域名解析成 IP 地址的服务是 ____。",
+      "answer": [
+        "80",
+        "443",
+        "DNS|域名系统|域名解析系统"
+      ],
+      "explanation": "填空题的 answer 是数组，按空的顺序一空一项，数量要和题干里的空一致。\n\n- 同一个空有几种都算对的写法时，用 | 分隔，例如 \"DNS|域名系统\"。\n- 判分时英文不区分大小写，全角和半角视为相同，前后空格会去掉。\n- 题干里的空建议用 ____（至少三个下划线）标出，方便阅读。",
+      "tag": "计算机网络",
+      "difficulty": "简单"
+    },
+    {
+      "type": "blank",
+      "prompt": "补全下面的 C++ 代码，使它输出数组元素之和：\n\n```cpp\n#include <iostream>\nusing namespace std;\n\nint main() {\n    int a[] = {1, 2, 3, 4};\n    int sum = 0;\n    for (int i = 0; i < ____; i++) {\n        sum ____ a[i];\n    }\n    cout << sum << endl;\n    return 0;\n}\n```",
+      "answer": [
+        "4|sizeof(a)/sizeof(a[0])|sizeof a / sizeof a[0]",
+        "+="
+      ],
+      "explanation": "代码框里也可以出填空：空照样写成 ____，答案仍按顺序写在 answer 里。",
+      "tag": "C++",
+      "difficulty": "适中"
+    },
+    {
+      "type": "order",
+      "prompt": "把一次 Git 提交并推送的步骤按先后顺序排好。",
+      "options": [
+        {
+          "id": "A",
+          "text": "git push"
+        },
+        {
+          "id": "B",
+          "text": "git add ."
+        },
+        {
+          "id": "C",
+          "text": "修改文件"
+        },
+        {
+          "id": "D",
+          "text": "git commit -m \"说明\""
+        }
+      ],
+      "answer": [
+        "C",
+        "B",
+        "D",
+        "A"
+      ],
+      "explanation": "排序题的 answer 是全部选项 id 按正确顺序排成的数组，每个 id 恰好出现一次。练习时选项会打乱顺序出现，由用户拖动排好。\n\n```bash\ngit add .\ngit commit -m \"说明\"\ngit push\n```",
+      "tag": "Git",
+      "difficulty": "简单"
+    },
+    {
+      "type": "match",
+      "prompt": "把左边的 HTTP 状态码和右边的含义连起来。",
+      "options": [
+        {
+          "id": "A",
+          "text": "200"
+        },
+        {
+          "id": "B",
+          "text": "301"
+        },
+        {
+          "id": "C",
+          "text": "404"
+        },
+        {
+          "id": "D",
+          "text": "500"
+        }
+      ],
+      "right": [
+        {
+          "id": "1",
+          "text": "资源不存在"
+        },
+        {
+          "id": "2",
+          "text": "请求成功"
+        },
+        {
+          "id": "3",
+          "text": "服务器内部错误"
+        },
+        {
+          "id": "4",
+          "text": "永久重定向"
+        }
+      ],
+      "answer": {
+        "A": "2",
+        "B": "4",
+        "C": "1",
+        "D": "3"
+      },
+      "explanation": "连线题：options 是左侧，right 是右侧，两侧数量相同；answer 是「左侧 id → 右侧 id」的一一对应。id 可以是任意不重复的短字符串（最多 40 字），这里右侧用了 1–4。",
+      "tag": "计算机网络",
+      "difficulty": "适中"
+    },
+    {
+      "type": "definition",
+      "prompt": "解释“幂等性”。",
+      "explanation": "参考答案：同一个操作执行一次和执行多次，对系统产生的影响相同。\n\n自评要点：多次执行结果一致；举例 HTTP 的 GET、PUT、DELETE 是幂等的，POST 一般不是。\n\n主观题（definition 名词解释、short 简答、drawing 画图）不写 options、right，answer 写 null 或干脆不写；参考答案和评分要点都写在 explanation 里，这一项必填。练习时用户可以自评，配置了 AI 后也可以让 AI 按这里的内容评分。",
+      "tag": "后端基础"
+    },
+    {
+      "type": "short",
+      "prompt": "写一条 SQL：查询每个部门的平均工资，只列出平均工资高于 8000 的部门。表结构如下：\n\n```sql\nCREATE TABLE employee (\n    id INT PRIMARY KEY,\n    name VARCHAR(50),\n    dept VARCHAR(50),\n    salary DECIMAL(10, 2)\n);\n```",
+      "answer": null,
+      "explanation": "参考答案：\n\n```sql\nSELECT dept, AVG(salary) AS avg_salary\nFROM employee\nGROUP BY dept\nHAVING AVG(salary) > 8000;\n```\n\n评分要点：\n（1）按 dept 分组（GROUP BY）。\n（2）用 AVG 计算平均工资。\n（3）分组后的条件写在 HAVING，不能写在 WHERE。",
+      "tag": "数据库",
+      "difficulty": "适中"
+    },
+    {
+      "type": "drawing",
+      "prompt": "画出“输入两个数，输出它们的和”的顺序结构流程图。",
+      "explanation": "参考答案见参考图：输入 a、b → 计算 sum = a + b → 输出 sum。\n\n评分要点：有开始和结束；三步顺序正确；箭头方向自上而下。\n\n画图题可以在 referenceImages 里附参考答案图片，每题最多 4 张，格式和题干图片一样；作答后和解析一起显示。",
+      "referenceImages": [
+        {
+          "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAB6CAIAAACZTe6hAAABgklEQVR42u3coQ2AMBRFUQZDE0ZgCkZkHxQeU0gwGEhTQ/s5N2+C5sgPXZIe6jyB4BAcgkNwCA7BITiyGubF8geHwXHDsW67vQ8OgwMOOOCAAw444IADDjjggAMOOOCAAw444DA44IADDjjggAMOOOCAAw444IADDjjggOM/OMz1eTM4+nE6B8fHOOrswuEd4IADDjjggAMOOOCAAw444IADDjjggAMOOOAQHHDAAQcccMARGIf7HfcccMBRisOJqBtSOOCAAw444IADDjjggAMOOOCAAw44DA6DAw444IADDjjggAMOOOCAAw444IADDjjgMDiS63PX583h8B/SKnDUmS/e4IADDjjggAMOOOCAAw444IADDjjggAMOOAQHHHDAAQcccMARHof7HfcccMBRisOJqBtSOOCAAw444IADDjjggAMOOOCAAw44DA6DAw444IADDjjggAMOOOCAAw444IADDjjgMDiS63PX53DAoZjBITgEh+AQHIJDcAgORekAyaINdeDFvX4AAAAASUVORK5CYII=",
+          "alt": "顺序结构流程图参考答案"
+        }
+      ],
+      "tag": "程序设计基础",
+      "difficulty": "简单"
+    }
+  ]
+}

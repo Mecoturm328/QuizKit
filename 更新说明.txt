@@ -1,5 +1,5 @@
 QuizKit 覆盖更新包
-版本：V4.10.1 · 错题复习保留上次作答、手动重置；填空题回车提交（含此前更新）
+版本：V4.10.2 · 导入页新增完整 JSON 模板下载（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
@@ -24,10 +24,10 @@ QuizKit 覆盖更新包
    就会把旧配置搬进 deploy/，并清掉这些旧副本。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.10.1-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.10.2-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.10.1-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.10.2-update.zip" -d .
 
 二、Docker 部署：用 deploy.py 部署和更新
 
@@ -175,6 +175,13 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 原来使用 pnpm dev 或 pnpm preview 的，继续使用相同命令；原来由服务管理器启动的，重启对应网站服务。不要对现有数据库运行 seed 或初始化命令。
 
 五、本次更新
+
+V4.10.2：
+- 导入页新增「下载完整 JSON 模板」：12 道示例题覆盖全部九种题型，演示所有可选字段和写法：
+  标签、难度、多行解析、代码框（Java、Python、C++、SQL、Bash 等按语言着色）、题干图片和
+  【图1】标记、画图题参考图、填空题的多种正确写法（用 | 分隔）、连线题自定义编号，以及只写
+  必填字段的最简写法。每题的解析里写明了这一题演示的规则，可以直接导入看效果。原来的
+  「下载 JSON 模板」和「下载 CSV 模板」不变。
 
 V4.10.1：
 - 错题复习会保留每道题上次的作答：退出后再进入，已经做过的题显示上次的答案和对错，和按

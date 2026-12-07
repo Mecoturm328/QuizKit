@@ -502,7 +502,7 @@ CSV / XLSX 标准表头：
 type,prompt,options,right,answer,explanation,tag,difficulty,referenceImages
 ```
 
-`options`、`right`、`answer` 单元格使用 JSON。所有题型的完整示例见 [JSON 模板](public/examples/template.json)。英文题型值：`single`、`multiple`、`boolean`、`blank`、`order`、`match`、`definition`、`short`、`drawing`。
+`options`、`right`、`answer` 单元格使用 JSON。所有题型的完整示例见 [JSON 模板](public/examples/template.json)。全部可选字段和支持的写法（标签、难度、多行解析、代码框、题干图片【图N】、参考图、填空别名、连线自定义 id）见 [完整 JSON 模板](public/examples/template-full.json)，每题的解析里写明了该写法的规则。英文题型值：`single`、`multiple`、`boolean`、`blank`、`order`、`match`、`definition`、`short`、`drawing`。
 
 ## AI 配置
 
