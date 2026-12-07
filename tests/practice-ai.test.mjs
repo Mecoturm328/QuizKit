@@ -146,3 +146,12 @@ test('修改提问：按原来那道题提问，作答和字母只跟着屏幕�
   assert.match(chat, /clientId: newAttemptId\(\)/, 'HTTP 部署上没有 crypto.randomUUID');
   assert.match(chat, /'\?settled'/, '停止后的重新读取等正在写的那一轮');
 });
+test('练习页按 autoNextApplies / canRetryQuestion 决定自动下一题和重答按钮，三处重答入口用同一个条件', () => {
+  assert.match(practice, /const activeAuto = autoNextApplies\(\{/);
+  assert.match(practice, /const retryable = !memorizing && canRetryQuestion\(\{/);
+  assert.match(practice, /\{result && retryable && <button className="secondary"[^>]*onClick=\{retryQuestion\}>/, '电脑端「重新作答」');
+  assert.match(practice, /: retryable && <button className="text-button"[^>]*onClick=\{retryQuestion\}>/, '手机端「重答」');
+  assert.match(practice, /onRetry=\{isMobile && retryable \? retryQuestion : null\}/, '主观题');
+  assert.doesNotMatch(practice, /resumeBank && <button/, '不再只限按题库练习');
+  assert.match(practice, /config\.mode === 'bookmarked' \? '收藏复习时暂停自动跳题。'/);
+});

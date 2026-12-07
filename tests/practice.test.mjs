@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest, quoteRequest, removedNotice } from '../src/practice-utils.mjs';
+import { shuffled, prepareQuestion, initialAnswer, shouldSubmitOnSelect, practiceSummary, analysisRequest, quoteRequest, removedNotice, autoNextApplies, canRetryQuestion } from '../src/practice-utils.mjs';
 import { grade } from '../server/questions.mjs';
 import { seedBanks } from '../server/seed.mjs';
 test('随机排列不修改原数据，不丢失或重复项目', () => {
@@ -220,4 +220,60 @@ test('连续答对达到目标：错题集包含收藏题目且这题已收藏�
   assert.equal(removedNotice(false, true), '已达到连续答对目标，自动移出错题集。');
   assert.match(removedNotice(true, true), /仍留在错题集里/);
   assert.doesNotMatch(removedNotice(true, true), /移出错题集/);
+});
+test('答对自动下一题：按题库练习、随机测验和错题复习都生效；收藏复习、背题和主观题不跳', () => {
+  const base = {
+    enabled: true,
+    memorizing: false,
+    subjective: false
+  };
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'all'
+  }), true);
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'wrong'
+  }), true, '错题集复习也自动下一题');
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'bookmarked'
+  }), false);
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'wrong',
+    enabled: false
+  }), false, '跟随题库的开关');
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'wrong',
+    memorizing: true
+  }), false);
+  assert.equal(autoNextApplies({
+    ...base,
+    mode: 'wrong',
+    subjective: true
+  }), false);
+});
+test('单题重新作答：按题库练习和错题复习可以，随机测验和收藏复习不行', () => {
+  assert.equal(canRetryQuestion({
+    mode: 'all',
+    random: false,
+    resumeBank: 'bank-1'
+  }), true);
+  assert.equal(canRetryQuestion({
+    mode: 'wrong',
+    random: undefined,
+    resumeBank: false
+  }), true, '错题集里可以重答');
+  assert.equal(canRetryQuestion({
+    mode: 'all',
+    random: true,
+    resumeBank: false
+  }), false, '随机测验是一次性的成绩');
+  assert.equal(canRetryQuestion({
+    mode: 'bookmarked',
+    random: undefined,
+    resumeBank: false
+  }), false);
 });

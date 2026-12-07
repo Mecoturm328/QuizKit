@@ -139,3 +139,28 @@ export function quoteRequest(q, {
 export function removedNotice(bookmarked, includeBookmarked) {
   return bookmarked && includeBookmarked ? '已达到连续答对目标，不再算错题；因为已收藏，仍留在错题集里。' : '已达到连续答对目标，自动移出错题集。';
 }
+
+/**
+ * 「答对自动下一题」（题库的设置）在哪些练习里生效：按题库练习、随机测验和错题复习。
+ * 收藏复习、背题模式和主观题照旧不自动跳。
+ */
+export function autoNextApplies({
+  enabled,
+  mode,
+  memorizing,
+  subjective
+}) {
+  return Boolean(enabled) && (mode === 'all' || mode === 'wrong') && !memorizing && !subjective;
+}
+
+/**
+ * 「重新作答」这一题：按题库练习（作答记录在服务端恢复）和错题复习可以；随机测验不行，
+ * 那是一次性的测验成绩。重答只在页面上换一个新的作答编号，新作答照常计分、计入连续答对。
+ */
+export function canRetryQuestion({
+  mode,
+  random,
+  resumeBank
+}) {
+  return Boolean(resumeBank) || mode === 'wrong' && !random;
+}

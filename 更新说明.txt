@@ -1,5 +1,5 @@
 QuizKit 覆盖更新包
-版本：V4.9.4 · AI 解析可停止、可修改提问，错题集可包含收藏题目（含此前更新）
+版本：V4.10 · 错题复习答对自动下一题、可单题重新作答（含此前更新）
 
 这是已有系统的程序更新包，不是首次安装包。
 
@@ -24,10 +24,10 @@ QuizKit 覆盖更新包
    就会把旧配置搬进 deploy/，并清掉这些旧副本。
 
 Windows 可在原项目目录的 PowerShell 中解压：
-Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.9.4-update.zip" -DestinationPath . -Force
+Expand-Archive -LiteralPath "更新包的完整路径\QuizKit-4.10.0-update.zip" -DestinationPath . -Force
 
 Linux/macOS 可在原项目目录解压：
-unzip -o "/更新包的完整路径/QuizKit-4.9.4-update.zip" -d .
+unzip -o "/更新包的完整路径/QuizKit-4.10.0-update.zip" -d .
 
 二、Docker 部署：用 deploy.py 部署和更新
 
@@ -175,6 +175,13 @@ Docker 使用原来的 postgres_data 和 app_data 持久卷。不要删除或新
 原来使用 pnpm dev 或 pnpm preview 的，继续使用相同命令；原来由服务管理器启动的，重启对应网站服务。不要对现有数据库运行 seed 或初始化命令。
 
 五、本次更新
+
+V4.10：
+- 错题复习（从错题集「开始复习」或首页「错题复习」进入）也会「答对自动下一题」：题目所在
+  题库开了这个设置时，答对后停留 0.8 秒自动进入下一题。答错、主观题和背题模式仍需手动继续，
+  和平时练习一样。收藏复习仍然暂停自动跳题。
+- 错题复习时每道题作答后都有「重新作答」（手机上是「重答」），主观题也有：清空这道题的作答
+  重新做一遍，新的作答照常计分、计入连续答对次数。随机测验仍不提供单题重答。
 
 V4.9.4：
 - AI 解析回答时，「发送」按钮变成「停止」：点一下立即停止生成，这一轮不保存，打字的问题

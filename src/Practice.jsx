@@ -12,7 +12,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { analysisRequest, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, autoNextApplies, canRetryQuestion, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -96,7 +96,12 @@ export default function Practice({
   const q = questions?.[index];
   const bank = banks.find(b => b.id === q?.bankId);
   const subjective = isSubjective(q?.type);
-  const activeAuto = bank?.auto_next && config.mode === 'all' && !subjective && !memorizing;
+  const activeAuto = autoNextApplies({
+    enabled: bank?.auto_next,
+    mode: config.mode,
+    memorizing,
+    subjective
+  });
   // Opening the settings panel pauses auto-advance so the question cannot jump
   // away while the dialog is up. Closing it has to release that pause again:
   // without this, turning on 答对自动下一题 in the panel did nothing until the
@@ -114,6 +119,11 @@ export default function Practice({
   }, [result]);
   const submitOnSelect = shouldSubmitOnSelect(q?.type, user.settings.confirmBeforeSubmit);
   const resumeBank = config.mode === 'all' && !config.random && config.bank?.id;
+  const retryable = !memorizing && canRetryQuestion({
+    mode: config.mode,
+    random: config.random,
+    resumeBank
+  });
   const summary = practiceSummary(questions, records.current);
   useEffect(() => {
     let live = true;
@@ -542,7 +552,7 @@ export default function Practice({
       <strong>答对自动下一题</strong>
       {!config.bank && <p>当前题库：{bank.name}</p>}
       <p>
-        {memorizing ? '背题模式下暂停自动跳题。' : config.mode !== 'all' ? '错题和收藏复习时暂停自动跳题。' : '答对后停留 0.8 秒；答错与主观题手动继续。'}
+        {memorizing ? '背题模式下暂停自动跳题。' : config.mode === 'bookmarked' ? '收藏复习时暂停自动跳题。' : '答对后停留 0.8 秒；答错与主观题手动继续。'}
       </p>
     </div>
     <Toggle value={Boolean(bank.auto_next)} onChange={value => autoNext(bank, value)} label="答对自动下一题" />
@@ -634,7 +644,7 @@ export default function Practice({
                   {selected && !result && <span className="selection-dot" />}
                 </button>;
               })}</div>}
- {subjective && <SubjectiveAnswer key={q.id} question={q} answer={answer} images={answerImages} result={result} reference={reference} busy={busy} grading={grading} error={gradingError} onAnswer={setAnswer} onAddImages={addAnswerImages} onRemoveImage={i => setAnswerImages(answerImages.filter((_, j) => i !== j))} onGrade={gradeAnswer} onReveal={revealReference} onAssess={value => submit(answer, value)} onRetry={isMobile && resumeBank ? retryQuestion : null} includeBookmarked={user.settings.wrongIncludesBookmarked === true} />}
+ {subjective && <SubjectiveAnswer key={q.id} question={q} answer={answer} images={answerImages} result={result} reference={reference} busy={busy} grading={grading} error={gradingError} onAnswer={setAnswer} onAddImages={addAnswerImages} onRemoveImage={i => setAnswerImages(answerImages.filter((_, j) => i !== j))} onGrade={gradeAnswer} onReveal={revealReference} onAssess={value => submit(answer, value)} onRetry={isMobile && retryable ? retryQuestion : null} includeBookmarked={user.settings.wrongIncludesBookmarked === true} />}
  {q.type === 'blank' && <div className="blank-fields">
    {(answer || []).map((value, i) => <label key={i}>第 {i + 1} 空<input value={value} placeholder="在这里填写答案" disabled={Boolean(result) || busy} onChange={e => setAnswer(answer.map((v, j) => j === i ? e.target.value : v))} /></label>)}
  </div>}
@@ -682,7 +692,7 @@ export default function Practice({
  </span> : submitOnSelect ? <span className="submitted-status" role="status">
    {busy && <Loader2 size={17} className="spin" />}
    {busy ? '正在提交答案…' : '点击选项即提交并查看答案'}
- </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()} title={`提交答案（${submitShortcut}）`} aria-keyshortcuts="Meta+Enter Control+Enter">{busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}提交答案，查看对错</button> : <span className={'submitted-status ' + (result.correct ? 'right' : 'wrong')}>{result.correct ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}已提交 · {subjective ? result.aiGrading ? `AI ${result.aiGrading.score} 分 · ${result.correct ? '已掌握' : '需复习'}` : result.correct ? '自评已掌握' : '自评需复习' : result.correct ? '正确' : '错误'}</span>}{!memorizing && result && resumeBank && <button className="secondary" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={15} />重新作答</button>}{index === questions.length - 1 && <button className="secondary" disabled={busy} onClick={() => {
+ </span> : <button className="primary" disabled={!canSubmit || busy} onClick={() => submit()} title={`提交答案（${submitShortcut}）`} aria-keyshortcuts="Meta+Enter Control+Enter">{busy ? <Loader2 size={17} className="spin" /> : <Check size={17} />}提交答案，查看对错</button> : <span className={'submitted-status ' + (result.correct ? 'right' : 'wrong')}>{result.correct ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}已提交 · {subjective ? result.aiGrading ? `AI ${result.aiGrading.score} 分 · ${result.correct ? '已掌握' : '需复习'}` : result.correct ? '自评已掌握' : '自评需复习' : result.correct ? '正确' : '错误'}</span>}{result && retryable && <button className="secondary" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={15} />重新作答</button>}{index === questions.length - 1 && <button className="secondary" disabled={busy} onClick={() => {
                   setFinished(true);
                   refresh();
                 }}>查看本轮结果</button>}</div></div></>}
@@ -690,7 +700,7 @@ export default function Practice({
    {result.correct ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
    <strong>{result.correct ? '答对了' : '答错了'}</strong>
    {['single', 'multiple', 'boolean'].includes(q.type) && <span>正确答案 {(Array.isArray(result.answer) ? result.answer : [result.answer]).map(id => q.optionLabels[id]).join('、')}</span>}
-   {activeAuto && result.correct && !holdAuto ? <button className="text-button" onClick={() => setHoldAuto(true)}>暂停跳题</button> : resumeBank && <button className="text-button" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={14} />重答</button>}
+   {activeAuto && result.correct && !holdAuto ? <button className="text-button" onClick={() => setHoldAuto(true)}>暂停跳题</button> : retryable && <button className="text-button" disabled={busy || aiBusy} onClick={retryQuestion}><RotateCcw size={14} />重答</button>}
  </div>{!['single', 'multiple', 'boolean'].includes(q.type) && <details className="mobile-correct-answer" onToggle={e => {
               if (e.currentTarget.open) setHoldAuto(true);
             }}>
