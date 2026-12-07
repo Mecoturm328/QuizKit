@@ -99,3 +99,49 @@ test('主观题重做收起参考答案，并重置多空题初始值；空类�
   assert.deepEqual(missing.questionIds, []);
   assert.deepEqual(missing.records, records);
 });
+test('错题复习「全部重新作答」：type 为 null 时清空每一道题', () => {
+  const questions = [{
+    id: 's',
+    type: 'single'
+  }, {
+    id: 'b',
+    type: 'blank',
+    blankCount: 2
+  }];
+  const records = {
+    s: {
+      answer: 'A',
+      attemptId: 'old1',
+      result: {
+        correct: false
+      }
+    },
+    b: {
+      answer: ['甲', '乙'],
+      attemptId: 'old2',
+      result: {
+        correct: true
+      }
+    }
+  };
+  const reset = restartQuestionType(questions, records, null, () => 'fresh');
+  assert.deepEqual(reset.questionIds, ['s', 'b']);
+  assert.equal(reset.firstIndex, 0);
+  assert.equal(reset.records.s.result, null);
+  assert.equal(reset.records.s.attemptId, 'fresh');
+  assert.deepEqual(reset.records.b.answer, ['', '']);
+  assert.equal(reset.records.b.result, null);
+});
+test('错题复习单题重答：等接口时先停住自动下一题，回来时题目换了就不动页面', async () => {
+  const {
+    readFileSync
+  } = await import('node:fs');
+  const source = readFileSync(new URL('../src/Practice.jsx', import.meta.url), 'utf8');
+  const retry = source.slice(source.indexOf('async function retryQuestion()'), source.indexOf('async function revealReference()'));
+  const wait = retry.indexOf("await api('/wrong/restart'");
+  assert.ok(wait > 0, '错题复习的重答要先记下重置点');
+  assert.ok(retry.lastIndexOf('setHoldAuto(true)', wait) > 0, '刚答对时 0.8 秒的自动下一题计时器不看 busy');
+  assert.match(retry.slice(wait), /if \(shownQuestion\.current !== id\) return;/);
+  assert.match(retry.slice(0, wait), /const id = q\.id;/);
+  assert.match(retry, /questionIds: \[id\]/);
+});

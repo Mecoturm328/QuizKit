@@ -81,12 +81,15 @@ export function registerAIGrading(app, limit) {
         if (replay) return replay;
         const {
           rows: [active]
-        } = await c.query(`SELECT j.token,p.last_answered_at>j.started_at AS newer_answer,p.practice_reset_at>j.started_at AS newer_reset
+        } = await c.query(`SELECT j.token,p.last_answered_at>j.started_at AS newer_answer,p.practice_reset_at>j.started_at AS newer_reset,
+            p.wrong_reset_at>j.started_at AS newer_wrong_reset
      FROM ai_grading_jobs j JOIN progress p ON p.user_id=j.user_id AND p.question_id=j.question_id
      WHERE j.attempt_id=$1 FOR UPDATE OF j`, [data.attemptId]);
         if (active?.token !== token) throw fail('评分请求已过期，请重试');
         // Compare inside PostgreSQL to retain microseconds; JavaScript Date truncates them.
-        if ((p.practice_reset_at?.toISOString() ?? null) !== resetAt || active.newer_reset || active.newer_answer) throw fail('这道题已重新作答或重置，本次评分未计入，请重新提交');
+        // A reset in 错题复习 (wrong_reset_at) counts too: otherwise the grade would be
+        // saved after it and come back the next time 错题复习 opens.
+        if ((p.practice_reset_at?.toISOString() ?? null) !== resetAt || active.newer_reset || active.newer_wrong_reset || active.newer_answer) throw fail('这道题已重新作答或重置，本次评分未计入，请重新提交');
         const correct = grading.score >= grading.threshold,
           progress = nextProgress(p, correct, req.user.settings.removeAfter);
         const result = {

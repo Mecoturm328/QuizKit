@@ -14,7 +14,7 @@ import { exportQuestions, ownRecordsOnly, restoreRecords } from './bank-records.
 import { callAI, validateEndpoint, importPrompt } from './ai.mjs';
 import { extract } from './import.mjs';
 import { registerQuestionManagement } from './question-management.mjs';
-import { registerPractice } from './practice.mjs';
+import { inWrongSet, registerPractice } from './practice.mjs';
 import { registerAIGrading } from './ai-grading.mjs';
 import { registerAIChat } from './ai-chat.mjs';
 import { answerImageSchema, gradingContent } from './grading-rubric.mjs';
@@ -79,10 +79,6 @@ const uuid = z.string().uuid();
 const fail = (message, status = 400) => Object.assign(new Error(message), {
   status
 });
-// Whether bookmarked questions count as part of the 错题集: its list, its
-// review practice (both GET /api/questions?mode=wrong) and the counts shown
-// for it (GET /api/banks).
-const inWrongSet = user => user.settings?.wrongIncludesBookmarked === true;
 const userView = u => ({
   id: u.id,
   username: u.username,

@@ -252,6 +252,16 @@ test('AI 评分：三题型、图片、恢复、幂等、失败回退和并发�
     })).status, 200);
     release();
     assert.equal((await resetPending).status, 409);
+    // 错题复习里的重新作答（另一个页面）同样让进行中的评分作废，否则它会在重置之后存下，
+    // 下次打开错题复习又显示出来。
+    const wrongResetSeen = gate(),
+      wrongResetPending = three.a('/ai/grade', payload(three.qs[2]));
+    await wrongResetSeen;
+    assert.equal((await three.a('/wrong/restart', {
+      questionIds: [three.qs[2].id]
+    })).status, 200);
+    release();
+    assert.equal((await wrongResetPending).status, 409);
     const answerSeen = gate(),
       answerPending = three.a('/ai/grade', payload(three.qs[0]));
     await answerSeen;

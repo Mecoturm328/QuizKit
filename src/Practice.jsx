@@ -12,7 +12,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { analysisRequest, autoNextApplies, canRetryQuestion, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, autoNextApplies, blankEnterAction, blankEnterHint, canRetryQuestion, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -94,6 +94,9 @@ export default function Practice({
   useEffect(() => setAnalysisOpen(false), [activeQuestionId]);
   const [loadError, setLoadError] = useState('');
   const q = questions?.[index];
+  // 等接口回来时用：页面这时显示的是哪道题（闭包里的 q 是发请求那一刻的）。
+  const shownQuestion = useRef(null);
+  shownQuestion.current = q?.id;
   const bank = banks.find(b => b.id === q?.bankId);
   const subjective = isSubjective(q?.type);
   const activeAuto = autoNextApplies({
@@ -119,6 +122,9 @@ export default function Practice({
   }, [result]);
   const submitOnSelect = shouldSubmitOnSelect(q?.type, user.settings.confirmBeforeSubmit);
   const resumeBank = config.mode === 'all' && !config.random && config.bank?.id;
+  // 错题复习保留每题上次的作答，直到在这里重新作答（服务端记下错题复习自己的重置点，
+  // 不影响按题库练习）。
+  const reviewWrong = config.mode === 'wrong' && !config.random && !config.questions;
   const retryable = !memorizing && canRetryQuestion({
     mode: config.mode,
     random: config.random,
@@ -127,7 +133,7 @@ export default function Practice({
   const summary = practiceSummary(questions, records.current);
   useEffect(() => {
     let live = true;
-    const request = resumeBank ? api('/banks/' + resumeBank + '/practice') : config.questions ? Promise.resolve({
+    const request = resumeBank ? api('/banks/' + resumeBank + '/practice') : reviewWrong ? api('/wrong/practice' + (config.bank ? '?bank=' + config.bank.id : '')) : config.questions ? Promise.resolve({
       questions: config.questions
     }) : api('/questions?mode=' + config.mode + (config.bank ? '&bank=' + config.bank.id : '')).then(questions => ({
       questions
@@ -328,6 +334,11 @@ export default function Practice({
         body: {
           type
         }
+      }); else if (reviewWrong) await api('/wrong/restart', {
+        method: 'POST',
+        body: {
+          questionIds: reset.questionIds
+        }
       });
       generation.current++;
       records.current = reset.records;
@@ -348,7 +359,7 @@ export default function Practice({
         setGradingError('');
         setSelectedLeft(null);
       } else setIndex(reset.firstIndex);
-      notify(`已重新开始${typeLabels[type]}，共 ${reset.questionIds.length} 题；历史记录已保留`);
+      notify(`已重新开始${type === null ? '全部题目' : typeLabels[type]}，共 ${reset.questionIds.length} 题；历史记录已保留`);
     } catch (e) {
       notify(e.message, 'error');
     } finally {
@@ -356,8 +367,32 @@ export default function Practice({
       setBusy(false);
     }
   }
-  function retryQuestion() {
+  async function retryQuestion() {
     if (submitting.current) return;
+    if (reviewWrong) {
+      // 错题复习里先让服务端记下重置点，再清掉这题：之后交的答案一定晚于重置点，
+      // 下次打开错题复习时这题是空的；失败就保持原样。等接口时先停住自动下一题
+      // （刚答对时 0.8 秒的计时器不看 busy），回来时题目已经换了就不动页面。
+      const id = q.id;
+      setHoldAuto(true);
+      submitting.current = true;
+      setBusy(true);
+      try {
+        await api('/wrong/restart', {
+          method: 'POST',
+          body: {
+            questionIds: [id]
+          }
+        });
+      } catch (e) {
+        notify(e.message, 'error');
+        return;
+      } finally {
+        submitting.current = false;
+        setBusy(false);
+      }
+      if (shownQuestion.current !== id) return;
+    }
     setHoldAuto(false);
     const saved = {
       answer: initialAnswer(q),
@@ -559,12 +594,15 @@ export default function Practice({
   </div>}
   <div className="restart-type-preference">
     <h3>按题型重新作答</h3>
-    <p>重新开始本轮所选题型；其他题型进度、历史记录、错题和收藏保留。</p>
+    <p>
+      {reviewWrong ? '清掉错题复习里所选题型（或全部题目）上次的作答；历史记录、错题和收藏保留，按题库练习不受影响。' : '重新开始本轮所选题型；其他题型进度、历史记录、错题和收藏保留。'}
+    </p>
     <div className="restart-type-controls">
       <select aria-label="重新作答的题型" value={restartType || q.type} disabled={busy || aiBusy} onChange={e => setRestartType(e.target.value)}>
         {questionGroups(questions, records.current).map(group => <option key={group.type} value={group.type}>{typeLabels[group.type]}（{group.total} 题）</option>)}
       </select>
       <button className="secondary" disabled={busy || aiBusy} onClick={() => restartTypePractice(restartType || q.type)}><RotateCcw size={15} />重新作答</button>
+      {reviewWrong && <button className="secondary" disabled={busy || aiBusy} onClick={() => restartTypePractice(null)}><RotateCcw size={15} />全部重新作答</button>}
     </div>
   </div>
   <p className="preference-save-status" role="status">
@@ -646,7 +684,14 @@ export default function Practice({
               })}</div>}
  {subjective && <SubjectiveAnswer key={q.id} question={q} answer={answer} images={answerImages} result={result} reference={reference} busy={busy} grading={grading} error={gradingError} onAnswer={setAnswer} onAddImages={addAnswerImages} onRemoveImage={i => setAnswerImages(answerImages.filter((_, j) => i !== j))} onGrade={gradeAnswer} onReveal={revealReference} onAssess={value => submit(answer, value)} onRetry={isMobile && retryable ? retryQuestion : null} includeBookmarked={user.settings.wrongIncludesBookmarked === true} />}
  {q.type === 'blank' && <div className="blank-fields">
-   {(answer || []).map((value, i) => <label key={i}>第 {i + 1} 空<input value={value} placeholder="在这里填写答案" disabled={Boolean(result) || busy} onChange={e => setAnswer(answer.map((v, j) => j === i ? e.target.value : v))} /></label>)}
+   {(answer || []).map((value, i) => <label key={i}>第 {i + 1} 空<input value={value} placeholder="在这里填写答案" enterKeyHint={blankEnterHint(answer, i)} disabled={Boolean(result) || busy} onChange={e => setAnswer(answer.map((v, j) => j === i ? e.target.value : v))} onKeyDown={e => {
+                  // 回车：还有空没填就跳到下一个空，都填好了就提交（手机键盘的「完成」也一样）。
+                  // 输入法正在选字时的回车只是上屏；⌘/Ctrl + Enter 交给页面的快捷键处理。
+                  if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  e.preventDefault();
+                  const action = blankEnterAction(answer, i);
+                  if (action.submit) void submit(); else e.currentTarget.closest('.blank-fields')?.querySelectorAll('input')[action.focus]?.focus();
+                }} /></label>)}
  </div>}
  {q.type === 'order' && <div className="order-options">{(answer || []).map((id, i) => <div className="order-item" key={id} draggable={!result && !busy} onDragStart={e => e.dataTransfer.setData('text/plain', String(i))} onDragOver={e => e.preventDefault()} onDrop={e => {
                 e.preventDefault();

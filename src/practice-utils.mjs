@@ -68,6 +68,7 @@ export function questionGroups(questions, records) {
 }
 
 // Start a new attempt for one type; keep every other type's draft and result.
+// type null: every question (错题复习的「全部重新作答」).
 export function restartQuestionType(questions, records, type, newAttemptId = createAttemptId) {
   const nextRecords = {
       ...records
@@ -75,7 +76,7 @@ export function restartQuestionType(questions, records, type, newAttemptId = cre
     questionIds = [];
   let firstIndex = -1;
   for (const [index, question] of questions.entries()) {
-    if (question.type !== type) continue;
+    if (type !== null && question.type !== type) continue;
     if (firstIndex < 0) firstIndex = index;
     questionIds.push(question.id);
     nextRecords[question.id] = {
@@ -157,6 +158,24 @@ export function autoNextApplies({
  * 「重新作答」这一题：按题库练习（作答记录在服务端恢复）和错题复习可以；随机测验不行，
  * 那是一次性的测验成绩。重答只在页面上换一个新的作答编号，新作答照常计分、计入连续答对。
  */
+// 填空题输入框里按回车：还有空没填就跳到下一个没填的空（从当前这个往后找，找不到再从头），
+// 都填好了就提交。返回 { submit: true } 或 { focus: 下标 }。
+export function blankEnterAction(values, index) {
+  const empty = i => !String(values[i] ?? '').trim();
+  for (let step = 1; step < values.length; step++) {
+    const i = (index + step) % values.length;
+    if (empty(i)) return {
+      focus: i
+    };
+  }
+  return empty(index) ? {
+    focus: index
+  } : {
+    submit: true
+  };
+}
+// 填空框在手机键盘上的回车键文字：还有别的空没填显示「下一项」，否则显示「完成」（回车提交）。
+export const blankEnterHint = (values, index) => values.some((v, i) => i !== index && !String(v ?? '').trim()) ? 'next' : 'done';
 export function canRetryQuestion({
   mode,
   random,

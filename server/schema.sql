@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS progress (
  PRIMARY KEY(user_id,question_id)
 );
 ALTER TABLE progress ADD COLUMN IF NOT EXISTS practice_reset_at timestamptz;
+-- 错题复习自己的重置点：和按题库练习的 practice_reset_at 分开，互不影响。
+ALTER TABLE progress ADD COLUMN IF NOT EXISTS wrong_reset_at timestamptz;
 CREATE TABLE IF NOT EXISTS attempts (
  id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,question_id uuid NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
  answer jsonb NOT NULL,correct boolean NOT NULL,result jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp()
