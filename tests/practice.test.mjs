@@ -140,6 +140,8 @@ test('「发送题目并解析」：带上题号、我的作答与对错，乱�
   });
   assert.match(message, /第 3 题/);
   assert.match(message, /每个选项为什么对或错/);
+  assert.match(message, /^请用最简单易懂的话解析这道题/);
+  assert.match(message, /先一句话说答案和关键原因/);
   assert.match(message, /我的作答是 A\. 丙，答错了。/);
   assert.match(message, /A=原C/, '学生屏幕上的 A 对应原题的 C');
   assert.match(message, /讲解时请用我这里的字母/);

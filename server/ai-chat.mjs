@@ -86,7 +86,9 @@ export function bankOutline(rows, budget = BANK_CONTEXT_BUDGET, lineLength = Inf
   return lines.join('\n');
 }
 const currentText = (current, number) => current ? `用户正在看的题目${number > 0 ? `（题库第 ${number} 题）` : ''}：\n` + current : '用户当前没有停留在某一道题上。';
-const answerRules = '回答要求：用中文，简洁分段，纯文本不要表格。只依据题库内容和你的学科知识作答；题库里没有的内容要说明这是补充知识。标准答案存疑时要指出。';
+// 讲解风格：用户要「最简洁易懂」。先给结论，再用白话讲原因；术语要顺手解释；不要铺垫和
+// 套话。不要表格：对话气泡按纯文本显示（代码块除外）。
+const answerRules = '回答要求：用中文，用最简洁、最容易懂的话讲，像给第一次学的人讲。先用一句话直接给出答案或结论，再讲为什么。多用短句，少用术语；必须用术语时，紧跟一句白话解释。能用一个简单的例子或类比讲清楚就举一个。只讲用户问的，不重复题干，不说开场白、客套话和总结套话；内容多时分成几个短段落或几个要点，每点一两句。纯文本，不要表格。只依据题库内容和你的学科知识作答；题库里没有的内容要说明这是补充知识。标准答案存疑时要指出。';
 
 // The prompt for servers without function calling: the outline is all the
 // model gets, and it may be partial.

@@ -12,7 +12,7 @@ import ReferenceContent from './ReferenceContent';
 import StudyAnswer from './StudyAnswer';
 import SubjectiveAnswer from './SubjectiveAnswer';
 import { api, typeLabels } from './api';
-import { analysisRequest, autoNextApplies, blankEnterAction, blankEnterHint, canRetryQuestion, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
+import { analysisRequest, autoNextApplies, barAnimationKey, blankEnterAction, blankEnterHint, canRetryQuestion, quoteRequest, removedNotice, initialAnswer, practiceSummary, prepareQuestion, questionGroups, restartQuestionType, shouldSubmitOnSelect } from './practice-utils.mjs';
 import { isSubjective } from '../server/questions.mjs';
 import { newAttemptId } from './uuid.mjs';
 import { readAnswerImage } from './answer-images.mjs';
@@ -85,7 +85,12 @@ export default function Practice({
     records = useRef({}),
     submitting = useRef(false),
     analyzing = useRef(new Set()),
-    positionWrites = useRef(Promise.resolve());
+    positionWrites = useRef(Promise.resolve()),
+    barAnimation = useRef({
+      questionId: null,
+      mode: null,
+      key: 0
+    });
   const [activeQuestionId, setActiveQuestionId] = useState(null);
   // The analysis belongs to the question it was generated for, so the panel
   // closes when the question changes. Declared after activeQuestionId: a
@@ -163,12 +168,12 @@ export default function Practice({
       generation.current++;
     };
   }, [config]);
-  useLayoutEffect(() => {
-    if (!q) return;
-    setMobilePanel(null);
-    generation.current++;
+  // 换题时在这次渲染里就换上新题的作答状态（React 会丢掉这次的输出、用新状态重渲染，
+  // 不会先提交一版）。以前放在 layout effect 里，中间那一版只能整页换成加载提示，
+  // 顶栏、侧栏和手机底栏每次切题都被拆掉重建，底栏的展开动画跟着重播。
+  if (q && activeQuestionId !== q.id) {
     const saved = records.current[q.id];
-    attempt.current = saved.attemptId;
+    setMobilePanel(null);
     setAnswerState(saved.answer);
     setResult(saved.result);
     setAnalysis(saved.analysis);
@@ -181,6 +186,16 @@ export default function Practice({
     setHoldAuto(Boolean(saved.result));
     setSelectedLeft(null);
     setActiveQuestionId(q.id);
+  }
+  useLayoutEffect(() => {
+    if (!q) return;
+    generation.current++;
+    attempt.current = records.current[q.id].attemptId;
+    // 顶栏、侧栏和手机底栏切题时不重建，点过的按钮（进度里的题号、关掉设置后焦点回到的
+    // 「设置」）会一直拿着焦点；焦点在题目区外的按钮上时，方向键和 ⌘/Ctrl+Enter 都不生效，
+    // 回车还会再点一次那个按钮。切到新题时把它放开，键盘操作回到新题上。
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.matches('button,a,summary,[role="button"]') && focused.closest('.practice-top,.practice-layout,.mobile-answer-bar') && !focused.closest('.practice-main')) focused.blur();
     if (resumeBank) positionWrites.current = positionWrites.current.then(() => api('/banks/' + resumeBank + '/practice-position', {
       method: 'PUT',
       body: {
@@ -510,6 +525,9 @@ export default function Practice({
   // ⌘ on Apple keyboards, Ctrl elsewhere; both work (navigation-utils accepts either).
   const submitShortcut = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ Enter' : 'Ctrl + Enter';
   const barMode = memorizing ? 'study' : result ? 'analysis' : subjective ? 'subjective' : submitOnSelect ? 'tap' : 'submit';
+  // 底栏中间按钮只在同一道题里换状态（提交后变成「AI 解析」、进入背题）时重新展开一次；
+  // 切题时直接换内容，底栏本身不动。同样的输入算出同样的 key，重复渲染也不会多加。
+  const barKey = barAnimationKey(barAnimation.current, q.id, barMode);
   const aiPanel = <AIChat bankId={bank?.id} bankName={bank?.name} questionId={q?.id} attemptId={result ? attempt.current : undefined} optionLabels={['single', 'multiple', 'boolean'].includes(q?.type) ? q.optionLabels : undefined} notify={notify} quote={q ? quoteRequest(q, {
     number: index + 1
   }) : null} quickAction={{
@@ -634,7 +652,7 @@ export default function Practice({
  {showProgress && <div className="progress-track session-progress"><span style={{
         width: `${(index + 1) / questions.length * 100}%`
       }} /></div>}
- <div ref={practiceLayout} className={'practice-layout ' + (!showProgress ? 'progress-hidden' : '')}><div className="practice-main" {...navigationProps}><section className={'quiz-card glass question-type-' + q.type}><div className="quiz-toolbar"><div className="question-tags">
+ <div ref={practiceLayout} className={'practice-layout ' + (!showProgress ? 'progress-hidden' : '')}><div className="practice-main" key={q.id} {...navigationProps}><section className={'quiz-card glass question-type-' + q.type}><div className="quiz-toolbar"><div className="question-tags">
    <span className="tag">{typeLabels[q.type]}</span>
    <span className="tag neutral">{q.difficulty}</span>
    <span>{q.tag}</span>
@@ -782,7 +800,7 @@ export default function Practice({
  {isMobile && <><div className="mobile-answer-bar" aria-label="答题操作" inert={navigationAnimating || undefined}><button className="secondary" disabled={index === 0 || busy} onClick={() => navigatePractice('previous')} aria-label="上一题">
    <ChevronLeft size={18} />
    <span>上一题</span>
- </button><div className="mobile-bar-action" key={barMode}>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary ai-launch-mobile" onClick={() => {
+ </button><div className="mobile-bar-action" key={barKey}>{memorizing ? <span className="mobile-answer-hint">背题中 · 不计分</span> : result ? <button className="primary ai-launch-mobile" onClick={() => {
             openPanel('analysis');
           }}>
    <Sparkles size={17} />

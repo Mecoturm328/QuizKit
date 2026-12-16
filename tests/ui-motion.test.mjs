@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { barAnimationKey } from '../src/practice-utils.mjs';
 
 // 用户提出的手机端动效和布局要求。行为在无界面 Chrome 里按 375px 实测过（动画逐帧采样、
 // 中途截图）；这里守住它们赖以成立的代码，免得被改回去。
@@ -30,10 +31,36 @@ test('练习页底部弹层：打开时从底边向上拉伸，从弹层里关�
   }
   assert.match(sheet, /if \(!animated\) \{\s*onClose\(\);/, '桌面面板和减少动态效果时直接关');
 });
-test('底部悬浮栏：进入时从中间展开；中间按钮换状态时重新展开', () => {
+test('底部悬浮栏：进入时从中间展开；中间按钮只在同一道题里换状态时重新展开', () => {
   assert.match(rule(styles, '.mobile-answer-bar'), /animation:bar-stretch/);
-  assert.match(practice, /<div className="mobile-bar-action" key=\{barMode\}>/);
+  assert.match(practice, /<div className="mobile-bar-action" key=\{barKey\}>/);
+  assert.match(practice, /const barKey = barAnimationKey\(barAnimation\.current, q\.id, barMode\);/);
   assert.match(rule(styles, '.mobile-bar-action'), /animation:action-stretch/);
+  const state = {
+    questionId: null,
+    mode: null,
+    key: 0
+  };
+  const first = barAnimationKey(state, 'q1', 'submit');
+  assert.equal(barAnimationKey(state, 'q1', 'submit'), first, '重复渲染不换 key');
+  const answered = barAnimationKey(state, 'q1', 'analysis');
+  assert.notEqual(answered, first, '提交后按钮重新展开');
+  assert.equal(barAnimationKey(state, 'q2', 'submit'), answered, '切题时不重新展开');
+  assert.equal(barAnimationKey(state, 'q3', 'analysis'), answered, '切到答过的题也不展开');
+  assert.notEqual(barAnimationKey(state, 'q3', 'study'), answered, '同一道题进入背题时展开');
+});
+test('切题不拆掉整页：作答状态在渲染时就换好，只有题目卡片按题重建', () => {
+  // 以前换题的状态放在 layout effect 里，中间那次渲染整页换成加载提示，顶栏、侧栏和
+  // 手机底栏每次切题都被重建，底栏的展开动画跟着重播（看起来先缩小再展开）。
+  const sync = practice.slice(practice.indexOf('if (q && activeQuestionId !== q.id) {'));
+  assert.ok(sync.length < practice.length, '换题的状态在渲染时同步');
+  const block = sync.slice(0, sync.indexOf('\n  }\n'));
+  for (const setter of ['setAnswerState(saved.answer)', 'setResult(saved.result)', 'setBusy(false)', 'setActiveQuestionId(q.id)']) assert.ok(block.includes(setter), setter);
+  const effect = practice.slice(practice.indexOf('useLayoutEffect(() => {\n    if (!q) return;'));
+  assert.ok(!effect.slice(0, effect.indexOf('}, [q?.id]);')).includes('setActiveQuestionId'), 'layout effect 里不再换状态');
+  assert.match(practice, /<div className="practice-main" key=\{q\.id\} \{\.\.\.navigationProps\}>/, '题目卡片仍按题重建（焦点、选项状态不带到下一题）');
+  const blur = effect.slice(0, effect.indexOf('}, [q?.id]);'));
+  assert.match(blur, /focused\.closest\('\.practice-top,\.practice-layout,\.mobile-answer-bar'\) && !focused\.closest\('\.practice-main'\)\) focused\.blur\(\)/, '切题时放开题目区外按钮的焦点，键盘操作回到新题');
 });
 test('所有拉伸动画和跟手切题的过渡在减少动态效果时都关闭', () => {
   const reduced = [...styles.matchAll(/@media\(prefers-reduced-motion:reduce\)\s*\{([\s\S]*?)\n\}/g)].map(m => m[1]).join('\n');

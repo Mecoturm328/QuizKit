@@ -105,7 +105,7 @@ export function analysisRequest(q, {
   shuffleOptions
 }) {
   const objective = ['single', 'multiple', 'boolean'].includes(q.type);
-  const lines = [`请解析这道题（第 ${number} 题）：讲清解题思路、${objective ? '每个选项为什么对或错' : '答案要点'}，以及容易出错的地方。`];
+  const lines = [`请用最简单易懂的话解析这道题（第 ${number} 题）：先一句话说答案和关键原因，再${objective ? '用一句话说每个选项为什么对或错' : '简要列出答案要点'}，最后一句提醒最容易错的地方。`];
   if (result && objective && answerText) lines.push(`我的作答是 ${answerText}，${result.correct ? '答对了' : '答错了'}。`);
   // 其他题型的作答可能很长：不贴进消息，服务端按 questionId 附上（ai-tools.mjs 的 attemptDetail）。
   else if (result && !objective) lines.push('请结合我的作答，指出遗漏或错误的地方。');
@@ -158,6 +158,15 @@ export function autoNextApplies({
  * 「重新作答」这一题：按题库练习（作答记录在服务端恢复）和错题复习可以；随机测验不行，
  * 那是一次性的测验成绩。重答只在页面上换一个新的作答编号，新作答照常计分、计入连续答对。
  */
+// 手机底栏中间按钮的 key：同一道题里换状态（提交后变成「AI 解析」、进入背题）才换 key，
+// 让它重新展开一次；切到别的题时 key 不变，按钮直接换内容，底栏不跟着动。state 是组件里
+// 一个 ref 的值，会被更新；同样的输入重复调用返回同样的 key。
+export function barAnimationKey(state, questionId, mode) {
+  if (state.questionId === questionId && state.mode !== mode) state.key++;
+  state.questionId = questionId;
+  state.mode = mode;
+  return state.key;
+}
 // 填空题输入框里按回车：还有空没填就跳到下一个没填的空（从当前这个往后找，找不到再从头），
 // 都填好了就提交。返回 { submit: true } 或 { focus: 下标 }。
 export function blankEnterAction(values, index) {
