@@ -30,6 +30,10 @@
 24. [2026-11-07 主观题 AI 评分验证](#2026-11-07-主观题-ai-评分验证)
 25. [从 Windows Docker 迁移到 AWS](#从-windows-docker-迁移到-aws)
 26. [2026-11-08：HTTP 访问修复与 Word 图文题干](#2026-11-08http-访问修复与-word-图文题干)
+27. [推荐演示话术](#推荐演示话术)
+28. [相对课堂练习的改动说明](#相对课堂练习的改动说明)
+29. [参考来源与依赖说明](#参考来源与依赖说明)
+30. [合规与安全说明](#合规与安全说明)
 
 ## 项目目录
 
@@ -773,3 +777,40 @@ Windows 导出脚本：`migration/Export-QuizKitMigration.ps1`；AWS 恢复脚�
 - 已验证真实 DOCX 提取和图片位置、错误格式修正、保存/练习/编辑/导出、账号隔离、AI 多模态消息与 UUID 回退；17 项真实 PostgreSQL 集成检查通过。浏览器验证旧题库打开/提交、Word 上传入库、替换图片保存、390px 手机图片显示且无横向溢出。开发机未执行真实 Docker 构建，本包不宣称已在用户 AWS 上更新。
 
 当前 AWS 项目更新：在 `~` 执行 `python3 QuizKit/deploy/deploy.py --project quizkitaws`。原部署里还没有这个脚本时，先按「统一部署脚本 deploy.py」一节的「从旧版本升级」把它放进去，是一次性操作。
+
+## 推荐演示话术
+
+以下 5 条演示流程适合在 4 分钟现场演示或录屏中使用，能够直观展示真实模型调用、数据库持久化与多模块协同：
+
+1. **客观题作答与错题闭环**：「先从题库卡片进入练习，随机选错一道单选题，演示服务端判分、解析展示以及自动收入错题集；再返回首页查看近七天统计与错题计数实时写入 PostgreSQL。」
+2. **主观题多模态 AI 评分**：「切到一道名词解释/简答或画图题，输入作答文字或上传纸笔作答图片，点击『提交 AI 评分』；可以看到后端真实调用已配置模型并返回 100 分制得分、各要点评分与改进建议，80 分及以上计为已掌握，重复提交具备幂等保护。」
+3. **题库级上下文 AI 答疑（工具调用）**：「点击『AI 解析』打开对话弹窗，先点『解析当前题目』让 AI 按屏幕上乱序后的选项字母讲解；再追问『这个题库里哪些题考了索引？』或『第 287 题为什么选 B？』，展示 AI 通过 `search_questions` / `get_questions` 函数调用按需检索数据库中的任意题目。」
+4. **Word 图文文档无 AI 规则导入**：「打开『导入题目』上传带参考图或题干图的 `.docx` 文件，先走固定格式直接解析（无需消耗 Token），预览中核对题型、数量和图片位置后事务性入库；格式不符时会保留原文并明确报错，支持修正重试或主动切换 AI 整理。」
+5. **账号隔离、加密密钥与多端部署**：「打开『偏好设置 → AI 服务』说明 API Key 采用 AES-256-GCM 加密入库且接口永不回传明文；切换另一账号登录验证题库、错题与 AI 对话完全隔离；同时可在手机宽度（390px）或 AWS HTTPS 地址展示 PWA 安装与响应式体验。」
+
+## 相对课堂练习的改动说明
+
+QuizKit 并非将课堂示例简单改名、换提示词或换皮肤，而是一套独立设计与实现的完整全栈应用，主要工程增量如下：
+
+- **技术架构与全栈工程化**：采用 React 19 + Vite + Node.js/Express 5 + PostgreSQL 18 独立架构，按领域拆分路由与服务（`practice.mjs`、`question-management.mjs`、`ai-grading.mjs`、`ai-chat.mjs`、`ai-tools.mjs`、`bank-records.mjs`），配套 50+ 单元与真实数据库集成测试文件及三种自动化分发打包脚本。
+- **完整题型与状态闭环**：支持单选、多选、判断、填空、排序、连线六种客观题服务端判分，以及名词解释、简答、画图三种主观题的 AI 评分/自评双路径；实现选项乱序按稳定 ID 判分、题目内容版本控制（`revision`）、按题型重做标记（`practice_reset_at` / `wrong_reset_at`）、背题模式、答题位置恢复及带 HMAC-SHA256 校验（`seal`）的答题记录导出/导入。
+- **深度 AI 集成而非固定话术**：设计了带并发任务表（`ai_grading_jobs`）和事务防覆盖的主观题 AI 评分链路，以及支持多轮函数调用（`search_questions` / `get_questions` / `list_questions`）且具备不支持工具调用自动降级策略的题库级 AI 答疑引擎；兼容任意 OpenAI Chat Completions 格式的公网、内网及本地模型。
+- **富媒体与代码高亮体验**：支持 Word 图文题干（`promptImages`）与答案参考图（`referenceImages`）解析、编辑、缩放与多模态 AI 传递；内置离线 JetBrains 风格代码高亮（IntelliJ Light / Darcula），支持 15+ 种语言与安全复制。
+- **安全、部署与运维体系**：实现 `scrypt` 密码哈希、`timingSafeEqual` 常量时间校验、HttpOnly / `__Host-` 会话 Cookie、AES-256-GCM 主密钥加密存储用户 API Key、AI 端点 DNS 校验防 SSRF；提供多阶段 Dockerfile、Compose 编排、`deploy/deploy.py` 自动备份回滚脚本、`deploy/enable-https.sh` 一键 Caddy HTTPS 及 Windows→AWS 迁移工具。
+
+## 参考来源与依赖说明
+
+- **依赖清单说明**：本项目后端为 Node.js/Express（而非 Python/FastAPI），因此依赖清单对应根目录的 **`package.json` + `pnpm-lock.yaml`**，不适用 Python 的 `requirements.txt`。
+- **核心开源依赖**：React 19、React DOM、Lucide React、Vite、Express 5、`pg`（node-postgres）、Zod、Multer、Cookie-Parser、Express-Rate-Limit、Helmet、Mammoth（DOCX 解析）、ExcelJS、`csv-parse`、`pdf-parse`、`embedded-postgres`（本地开发测试）。
+- **参考文档与规范**：
+  - PostgreSQL 官方镜像与数据目录说明：<https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata>
+  - MDN Web Docs — `Crypto.randomUUID()` 安全上下文要求：<https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID>
+  - MDN Web Docs — `Crypto.getRandomValues()`：<https://developer.mozilla.org/en-US/docs/Web/API/Crypto/getRandomValues>
+  - OpenAI Chat Completions 兼容接口规范（函数调用、JSON 输出与 `image_url` 多模态输入）
+- **AI 编程助手说明**：开发与文档整理过程中使用了 AI 编程助手辅助代码审查、边界测试补充及文档撰写；所有核心架构决策、数据表设计、业务规则、部署运维及答辩讲解均由本人独立掌握并验证。
+
+## 合规与安全说明
+
+- **密钥与账号安全**：仓库严格不包含 `.env`、真实 API Key、账号密码、`master.key` 或 `.data/` 本地数据库（已通过 `.gitignore` 忽略）。演示过程中禁止展示 `.env` 真值与明文 API Key。
+- **数据隐私与脱敏**：项目示例题库与测试数据均为虚构或通用学科练习样例，不涉及真实个人隐私信息。导入文档与答题记录仅供本人账号使用，多账号之间数据完全隔离。
+- **AI 输出免责提示**：本项目 AI 功能仅用于日常刷题辅助学习、题库检索与主观题练习参考；**当模型输出涉及制度、法规、医疗、应急等严肃内容时，请务必「以官方文件和专业人员为准」。**
